@@ -12,8 +12,10 @@ android {
         applicationId = "com.devcop.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        val propVersionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull()
+        val propVersionName = (project.findProperty("appVersionName") as? String)?.takeIf { it.isNotBlank() }
+        versionCode = propVersionCode ?: 1
+        versionName = propVersionName ?: "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

@@ -4,13 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version tag for pre-release (e.g., 1.0.0-rc.1)'
+        description: 'Version for pre-release and Git tag (e.g., 1.0.0 or 1.0.1-rc.1)'
         required: true
-        default: '1.0.0-rc.1'
+        default: '1.0.0'
+      version_code:
+        description: 'Android integer versionCode'
+        required: false
+        default: '1'
 
 jobs:
   release:
-    name: Build & Create Pre-Release
+    name: Build APK, Tag & Publish Pre-Release
     runs-on: ubuntu-latest
 
     permissions:
@@ -19,6 +23,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -26,27 +32,50 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew || true
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Build APK with Gradle
-        run: ./gradlew assembleDebug --no-daemon
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
-      - name: Create Git Tag
+      - name: Prepare signing keystore
         run: |
-          git config --global user.name "GitHub Actions Bot"
-          git config --global user.email "actions@github.com"
-          TAG_NAME="v${{ github.event.inputs.version }}"
-          git tag -a "$TAG_NAME" -m "Pre-release version ${{ github.event.inputs.version }}"
-          git push origin "$TAG_NAME"
+          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          fi
+
+      - name: Normalize version and tag
+        run: |
+          RAW_VER="${{ github.event.inputs.version }}"
+          CLEAN_VER="${RAW_VER#v}"
+          echo "CLEAN_VER=${CLEAN_VER}" >> "$GITHUB_ENV"
+          echo "TAG_NAME=v${CLEAN_VER}" >> "$GITHUB_ENV"
+
+      - name: Run unit tests and build release APK
+        run: |
+          gradle :app:testDebugUnitTest assembleRelease --no-daemon \
+            -PappVersionName="${{ env.CLEAN_VER }}" \
+            -PappVersionCode="${{ github.event.inputs.version_code }}"
+          mkdir -p release-artifacts
+          cp app/build/outputs/apk/release/app-release.apk "release-artifacts/Dev.Cop-VPN-${{ env.TAG_NAME }}.apk"
+
+      - name: Create and push Git tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -fa "${{ env.TAG_NAME }}" -m "Pre-release ${{ env.TAG_NAME }}"
+          git push origin "refs/tags/${{ env.TAG_NAME }}" --force
 
       - name: Publish GitHub Pre-Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: "v${{ github.event.inputs.version }}"
-          name: "Dev.Cop VPN v${{ github.event.inputs.version }} (Pre-Release)"
+          tag_name: "${{ env.TAG_NAME }}"
+          name: "Dev.Cop VPN ${{ env.TAG_NAME }} (Pre-Release)"
           prerelease: true
+          generate_release_notes: true
           files: |
-            app/build/outputs/apk/debug/app-debug.apk
+            release-artifacts/Dev.Cop-VPN-${{ env.TAG_NAME }}.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
