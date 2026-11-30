@@ -1,27 +1,48 @@
 package com.devcop.app.data
 
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class MasqueAccount(
+    val deviceId: String,
+    val token: String,
+    val privateKeyPkcs8Base64: String,
+    val publicKeySpkiBase64: String,
+    val peerPublicKeyPem: String,
+    val ipv4: String,
+    val ipv6: String,
+    val endpoint: String,
+    val createdAt: String
+)
+
+@Serializable
 data class MasqueKey(
     val id: String,
     val publicKey: String,
     val privateKey: String,
     val endpoint: String,
-    val createdAt: String
+    val createdAt: String,
+    val ipv4: String = "",
+    val ipv6: String = ""
 )
 
+@Serializable
 data class ScannedEndpoint(
     val ipAddress: String,
     val port: Int,
     val pingMs: Int,
     val packetLoss: Double,
     val speedMbps: Double,
-    val isOptimal: Boolean
+    val isOptimal: Boolean,
+    val protocol: String = "HTTP/3 & HTTP/2"
 )
 
+@Serializable
 data class VpnSettings(
-    val themeMode: String, // "System Default", "Dark", "Light"
-    val accentColor: String, // "Indigo", "Emerald", "Crimson", "Amber", "Blue"
-    val language: String, // "System Default", "English", "Persian"
-    val protocolVersion: String, // "HTTP/3 MASQUE", "HTTP/2 MASQUE", "HTTP/3 & HTTP/2"
-    val mtu: Int,
-    val enableIPv6: Boolean
+    val themeMode: String = "System Default", // "System Default", "Dark", "Light"
+    val accentColor: String = "Indigo",       // "Indigo", "Emerald", "Crimson", "Amber", "Blue"
+    val language: String = "English",         // "English", "Persian"
+    val protocolVersion: String = "HTTP/3 & HTTP/2", // "HTTP/3 MASQUE", "HTTP/2 MASQUE", "HTTP/3 & HTTP/2"
+    val mtu: Int = 1280,
+    val enableIPv6: Boolean = true
 )

@@ -1,5 +1,7 @@
 package com.devcop.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,16 +21,19 @@ import com.devcop.app.ui.theme.getStrings
 @Composable
 fun EndpointScannerScreen(
     endpoints: List<ScannedEndpoint>,
+    selectedEndpoint: String,
     isScanning: Boolean,
+    errorMessage: String?,
     language: String,
-    onStartScan: () -> Unit
+    onStartScan: () -> Unit,
+    onSelectEndpoint: (ScannedEndpoint) -> Unit
 ) {
     val strings = getStrings(language)
 
     Scaffold(
         floatingActionButton = {
             FloatingActionButton(
-                onClick = onStartScan,
+                onClick = { if (!isScanning) onStartScan() },
                 modifier = Modifier.testTag("fab_start_scan")
             ) {
                 Icon(Icons.Default.Refresh, contentDescription = strings.scanEndpoints)
@@ -61,12 +66,47 @@ fun EndpointScannerScreen(
                 }
             }
 
+            if (!errorMessage.isNullOrBlank()) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                    ) {
+                        Text(
+                            text = errorMessage,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+            }
+
+            if (endpoints.isEmpty() && !isScanning) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Text(
+                            text = strings.noEndpointsHint,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            }
+
             items(endpoints) { ep ->
+                val epString = "${ep.ipAddress}:${ep.port}"
+                val isSelected = selectedEndpoint == epString
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("endpoint_item_${ep.ipAddress}"),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        .clickable { onSelectEndpoint(ep) }
+                        .testTag("endpoint_item_${ep.ipAddress}_${ep.port}"),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null
                 ) {
                     Row(
                         modifier = Modifier
@@ -77,13 +117,13 @@ fun EndpointScannerScreen(
                     ) {
                         Column {
                             Text(
-                                text = "${ep.ipAddress}:${ep.port}",
+                                text = epString,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "${strings.download}: ${ep.speedMbps} Mbps | Loss: ${ep.packetLoss}%",
+                                text = "${ep.protocol} • Loss: ${ep.packetLoss}% • Est: ${ep.speedMbps} Mbps",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -96,9 +136,16 @@ fun EndpointScannerScreen(
                                 Text(text = "${ep.pingMs} ms")
                             }
                             Spacer(modifier = Modifier.height(4.dp))
-                            if (ep.isOptimal) {
+                            if (isSelected) {
                                 Text(
-                                    text = "Optimal",
+                                    text = strings.selected,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            } else if (ep.isOptimal) {
+                                Text(
+                                    text = strings.optimal,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.secondary,
                                     fontWeight = FontWeight.Bold

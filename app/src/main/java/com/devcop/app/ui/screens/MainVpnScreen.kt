@@ -1,7 +1,13 @@
 package com.devcop.app.ui.screens
 
-import androidx.compose.animation.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -10,10 +16,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.NetworkPing
 import androidx.compose.material.icons.filled.PowerSettingsNew
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,36 +29,73 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.devcop.app.R
 import com.devcop.app.ui.theme.getStrings
 import com.devcop.app.ui.viewmodel.TrafficStats
 
 @Composable
 fun MainVpnScreen(
     isConnected: Boolean,
+    isConnecting: Boolean,
     connectionTime: String,
     trafficStats: TrafficStats,
     currentPing: Int,
     protocolVersion: String,
+    activeProtocolUsed: String,
+    activeEndpoint: String,
+    statusError: String?,
     language: String,
     onToggleConnection: () -> Unit,
-    onProtocolChange: (String) -> Unit
+    onProtocolChange: (String) -> Unit,
+    onDismissError: () -> Unit
 ) {
     val strings = getStrings(language)
 
     // Redesigned Turn Off / Disconnect button color (modern vibrant crimson)
     val disconnectButtonColor = Color(0xFFE11D48)
     val buttonColor by animateColorAsState(
-        targetValue = if (isConnected) disconnectButtonColor else MaterialTheme.colorScheme.primary,
+        targetValue = if (isConnected || isConnecting) disconnectButtonColor else MaterialTheme.colorScheme.primary,
         label = "buttonColor"
     )
 
-    val statusColor = if (isConnected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
+    val statusColor = when {
+        isConnected -> MaterialTheme.colorScheme.secondary
+        isConnecting -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.error
+    }
     var showProtocolOptions by remember { mutableStateOf(false) }
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
+
+    // Rolling real throughput history derived from live traffic deltas
+    val downHistory = remember { mutableStateListOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f) }
+    val upHistory = remember { mutableStateListOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f) }
+    var prevDown by remember { mutableDoubleStateOf(0.0) }
+    var prevUp by remember { mutableDoubleStateOf(0.0) }
+
+    LaunchedEffect(isConnected, trafficStats) {
+        if (!isConnected) {
+            prevDown = 0.0
+            prevUp = 0.0
+            for (i in 0 until downHistory.size) {
+                downHistory[i] = 0f
+                upHistory[i] = 0f
+            }
+        } else {
+            val deltaDown = ((trafficStats.downloadMB - prevDown).coerceAtLeast(0.0) * 1024.0).toFloat()
+            val deltaUp = ((trafficStats.uploadMB - prevUp).coerceAtLeast(0.0) * 1024.0).toFloat()
+            prevDown = trafficStats.downloadMB
+            prevUp = trafficStats.uploadMB
+            downHistory.removeAt(0)
+            downHistory.add(deltaDown)
+            upHistory.removeAt(0)
+            upHistory.add(deltaUp)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -64,13 +107,14 @@ fun MainVpnScreen(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(modifier = Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Default.Security,
-                    contentDescription = null,
-                    tint = primaryColor,
-                    modifier = Modifier.size(28.dp)
+                Image(
+                    painter = painterResource(id = R.drawable.ic_launcher_foreground_asset),
+                    contentDescription = strings.appName,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = strings.appName,
                     style = MaterialTheme.typography.headlineSmall,
@@ -82,7 +126,11 @@ fun MainVpnScreen(
             Surface(
                 modifier = Modifier.testTag("status_indicator"),
                 shape = RoundedCornerShape(50.dp),
-                color = if (isConnected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
+                color = when {
+                    isConnected -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+                    isConnecting -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f)
+                    else -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
+                }
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -96,11 +144,52 @@ fun MainVpnScreen(
                             .background(statusColor)
                     )
                     Text(
-                        text = if (isConnected) strings.connected else strings.disconnected,
+                        text = when {
+                            isConnected -> strings.connected
+                            isConnecting -> strings.connecting
+                            else -> strings.disconnected
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (isConnected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onErrorContainer
+                        color = when {
+                            isConnected -> MaterialTheme.colorScheme.onSecondaryContainer
+                            isConnecting -> MaterialTheme.colorScheme.onTertiaryContainer
+                            else -> MaterialTheme.colorScheme.onErrorContainer
+                        }
                     )
+                }
+            }
+
+            if (!statusError.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth().testTag("vpn_error_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = statusError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = onDismissError,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Dismiss",
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -111,31 +200,46 @@ fun MainVpnScreen(
             verticalArrangement = Arrangement.Center
         ) {
             Box(
-                modifier = Modifier
-                    .size(140.dp)
-                    .clip(CircleShape)
-                    .background(buttonColor),
+                modifier = Modifier.size(148.dp),
                 contentAlignment = Alignment.Center
             ) {
-                IconButton(
-                    onClick = onToggleConnection,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("btn_connect_toggle")
-                ) {
-                    Icon(
-                        Icons.Default.PowerSettingsNew,
-                        contentDescription = "Connect / Disconnect",
-                        tint = Color.White,
-                        modifier = Modifier.size(56.dp)
+                if (isConnecting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(148.dp),
+                        color = buttonColor,
+                        strokeWidth = 4.dp
                     )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(136.dp)
+                        .clip(CircleShape)
+                        .background(buttonColor),
+                    contentAlignment = Alignment.Center
+                ) {
+                    IconButton(
+                        onClick = onToggleConnection,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("btn_connect_toggle")
+                    ) {
+                        Icon(
+                            Icons.Default.PowerSettingsNew,
+                            contentDescription = "Connect / Disconnect",
+                            tint = Color.White,
+                            modifier = Modifier.size(56.dp)
+                        )
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
             if (isConnected) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -149,15 +253,28 @@ fun MainVpnScreen(
 
                         // Real-time Latency (Ping) Display
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.NetworkPing, contentDescription = "Ping", tint = secondaryColor, modifier = Modifier.size(16.dp))
+                            Icon(
+                                Icons.Default.NetworkPing,
+                                contentDescription = "Ping",
+                                tint = secondaryColor,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Ping: ${currentPing} ms",
+                                text = if (currentPing > 0) "Ping: $currentPing ms" else "Ping: -- ms",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = secondaryColor
                             )
                         }
+                    }
+
+                    if (activeProtocolUsed.isNotBlank() || activeEndpoint.isNotBlank()) {
+                        Text(
+                            text = listOf(activeProtocolUsed, activeEndpoint).filter { it.isNotBlank() }.joinToString(" • "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
 
                     // Live Traffic Usage Visualizer (Canvas Chart)
@@ -180,11 +297,11 @@ fun MainVpnScreen(
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.ArrowDownward, contentDescription = null, tint = secondaryColor, modifier = Modifier.size(14.dp))
-                                    Text(text = " ${strings.download}: ${String.format("%.1f", trafficStats.downloadMB)} MB", style = MaterialTheme.typography.labelSmall)
+                                    Text(text = " ${strings.download}: ${String.format("%.2f", trafficStats.downloadMB)} MB", style = MaterialTheme.typography.labelSmall)
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.ArrowUpward, contentDescription = null, tint = primaryColor, modifier = Modifier.size(14.dp))
-                                    Text(text = " ${strings.upload}: ${String.format("%.1f", trafficStats.uploadMB)} MB", style = MaterialTheme.typography.labelSmall)
+                                    Text(text = " ${strings.upload}: ${String.format("%.2f", trafficStats.uploadMB)} MB", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
 
@@ -193,17 +310,23 @@ fun MainVpnScreen(
                             Canvas(modifier = Modifier.fillMaxSize()) {
                                 val width = size.width
                                 val height = size.height
+                                val maxVal = maxOf(
+                                    downHistory.maxOrNull() ?: 1f,
+                                    upHistory.maxOrNull() ?: 1f,
+                                    1f
+                                )
 
                                 val pathDown = Path()
                                 val pathUp = Path()
-
-                                val points = 8
-                                val stepX = width / (points - 1)
+                                val points = downHistory.size
+                                val stepX = width / (points - 1).coerceAtLeast(1)
 
                                 for (i in 0 until points) {
                                     val x = i * stepX
-                                    val yDown = height - (height * 0.2f + (i * 7 + (trafficStats.downloadMB.toInt() % 10)) % (height * 0.6f))
-                                    val yUp = height - (height * 0.1f + (i * 5 + (trafficStats.uploadMB.toInt() % 8)) % (height * 0.5f))
+                                    val normDown = (downHistory[i] / maxVal).coerceIn(0f, 1f)
+                                    val normUp = (upHistory[i] / maxVal).coerceIn(0f, 1f)
+                                    val yDown = height - (height * 0.1f + normDown * height * 0.8f)
+                                    val yUp = height - (height * 0.1f + normUp * height * 0.8f)
 
                                     if (i == 0) {
                                         pathDown.moveTo(x, yDown)
@@ -222,7 +345,7 @@ fun MainVpnScreen(
                 }
             } else {
                 Text(
-                    text = strings.tapToConnect,
+                    text = if (isConnecting) strings.connecting else strings.tapToConnect,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

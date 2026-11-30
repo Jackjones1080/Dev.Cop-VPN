@@ -1,0 +1,52 @@
+name: Create Pre-Release & Tag
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag for pre-release (e.g., 1.0.0-rc.1)'
+        required: true
+        default: '1.0.0-rc.1'
+
+jobs:
+  release:
+    name: Build & Create Pre-Release
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew || true
+
+      - name: Build APK with Gradle
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Create Git Tag
+        run: |
+          git config --global user.name "GitHub Actions Bot"
+          git config --global user.email "actions@github.com"
+          TAG_NAME="v${{ github.event.inputs.version }}"
+          git tag -a "$TAG_NAME" -m "Pre-release version ${{ github.event.inputs.version }}"
+          git push origin "$TAG_NAME"
+
+      - name: Publish GitHub Pre-Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "v${{ github.event.inputs.version }}"
+          name: "Dev.Cop VPN v${{ github.event.inputs.version }} (Pre-Release)"
+          prerelease: true
+          files: |
+            app/build/outputs/apk/debug/app-debug.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

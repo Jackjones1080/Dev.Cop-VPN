@@ -1,22 +1,45 @@
 package com.devcop.app
 
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.net.VpnService
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.devcop.app.ui.components.VpnScreen
-import com.devcop.app.ui.screens.*
+import com.devcop.app.ui.screens.AboutScreen
+import com.devcop.app.ui.screens.EndpointScannerScreen
+import com.devcop.app.ui.screens.KeyGeneratorScreen
+import com.devcop.app.ui.screens.MainVpnScreen
+import com.devcop.app.ui.screens.SettingsScreen
 import com.devcop.app.ui.theme.DevCopTheme
 import com.devcop.app.ui.theme.getStrings
 import com.devcop.app.ui.viewmodel.VpnViewModel
@@ -47,19 +70,66 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PattNgApp(viewModel: VpnViewModel = viewModel()) {
+    val context = LocalContext.current
     val pagerState = rememberPagerState(pageCount = { 5 })
     val coroutineScope = rememberCoroutineScope()
 
     val isConnected by viewModel.isConnected.collectAsState()
+    val isConnecting by viewModel.isConnecting.collectAsState()
     val connectionTime by viewModel.connectionTime.collectAsState()
     val trafficStats by viewModel.trafficStats.collectAsState()
     val currentPing by viewModel.currentPing.collectAsState()
+    val activeProtocolUsed by viewModel.activeProtocolUsed.collectAsState()
+    val statusError by viewModel.statusError.collectAsState()
     val currentKey by viewModel.currentKey.collectAsState()
+    val isGeneratingKey by viewModel.isGeneratingKey.collectAsState()
+    val keyGenError by viewModel.keyGenError.collectAsState()
     val scannedEndpoints by viewModel.scannedEndpoints.collectAsState()
     val isScanning by viewModel.isScanning.collectAsState()
+    val scanError by viewModel.scanError.collectAsState()
     val settings by viewModel.settings.collectAsState()
 
     val strings = getStrings(settings.language)
+
+    val vpnPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            viewModel.startVpnConnection()
+        } else {
+            viewModel.setStatusError(strings.vpnPermissionDenied)
+        }
+    }
+
+    val proceedWithVpnConsent: () -> Unit = {
+        val prepareIntent = VpnService.prepare(context)
+        if (prepareIntent != null) {
+            vpnPermissionLauncher.launch(prepareIntent)
+        } else {
+            viewModel.startVpnConnection()
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        // Proceed to VPN tunnel consent regardless of notification choice
+        proceedWithVpnConsent()
+    }
+
+    val onToggleVpn: () -> Unit = {
+        if (isConnected || isConnecting) {
+            viewModel.stopVpnConnection()
+        } else {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                proceedWithVpnConsent()
+            }
+        }
+    }
 
     val items = listOf(
         Pair(VpnScreen.Home, strings.home),
@@ -100,26 +170,36 @@ fun PattNgApp(viewModel: VpnViewModel = viewModel()) {
             when (page) {
                 0 -> MainVpnScreen(
                     isConnected = isConnected,
+                    isConnecting = isConnecting,
                     connectionTime = connectionTime,
                     trafficStats = trafficStats,
                     currentPing = currentPing,
                     protocolVersion = settings.protocolVersion,
+                    activeProtocolUsed = activeProtocolUsed,
+                    activeEndpoint = currentKey.endpoint,
+                    statusError = statusError,
                     language = settings.language,
-                    onToggleConnection = { viewModel.toggleConnection() },
+                    onToggleConnection = onToggleVpn,
                     onProtocolChange = { newProto ->
                         viewModel.updateSettings(settings.copy(protocolVersion = newProto))
-                    }
+                    },
+                    onDismissError = { viewModel.clearStatusError() }
                 )
                 1 -> KeyGeneratorScreen(
                     currentKey = currentKey,
+                    isGenerating = isGeneratingKey,
+                    errorMessage = keyGenError,
                     language = settings.language,
                     onGenerateKey = { viewModel.generateNewKey() }
                 )
                 2 -> EndpointScannerScreen(
                     endpoints = scannedEndpoints,
+                    selectedEndpoint = currentKey.endpoint,
                     isScanning = isScanning,
+                    errorMessage = scanError,
                     language = settings.language,
-                    onStartScan = { viewModel.startScanning() }
+                    onStartScan = { viewModel.startScanning() },
+                    onSelectEndpoint = { ep -> viewModel.selectEndpoint(ep) }
                 )
                 3 -> SettingsScreen(
                     settings = settings,

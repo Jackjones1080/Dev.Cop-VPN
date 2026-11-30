@@ -10,6 +10,7 @@ data class AppStrings(
     val connect: String,
     val disconnect: String,
     val connected: String,
+    val connecting: String,
     val disconnected: String,
     val activeTime: String,
     val tapToConnect: String,
@@ -24,10 +25,17 @@ data class AppStrings(
     val aboutDesc: String,
     val aboutSubDesc: String,
     val generateKey: String,
+    val generatingKey: String,
     val scanEndpoints: String,
     val publicKey: String,
     val privateKey: String,
-    val defaultEndpoint: String
+    val defaultEndpoint: String,
+    val assignedIp: String,
+    val notEnrolledHint: String,
+    val noEndpointsHint: String,
+    val optimal: String,
+    val selected: String,
+    val vpnPermissionDenied: String
 )
 
 val EnglishStrings = AppStrings(
@@ -40,6 +48,7 @@ val EnglishStrings = AppStrings(
     connect = "CONNECT",
     disconnect = "DISCONNECT",
     connected = "Connected",
+    connecting = "Connecting...",
     disconnected = "Disconnected",
     activeTime = "Active Time",
     tapToConnect = "Tap to Connect",
@@ -54,10 +63,17 @@ val EnglishStrings = AppStrings(
     aboutDesc = "Dev.Cop VPN is a robust VPN client built on the IETF MASQUE protocol. It connects with Dev.Cop Panel (https://rezafkh.github.io/devcop-landing/) to provide greater accessibility and a secure, fast connection to the Internet.",
     aboutSubDesc = "Using integrated Warpscout endpoint scanning, the app automatically detects and configures the lowest-latency edge nodes for optimal performance.",
     generateKey = "Generate New Key Pair",
+    generatingKey = "Enrolling MASQUE Keys...",
     scanEndpoints = "Scan Endpoints",
-    publicKey = "Public Key",
+    publicKey = "Public Key (ECDSA P-256)",
     privateKey = "Private Key",
-    defaultEndpoint = "Default Endpoint"
+    defaultEndpoint = "Active Endpoint",
+    assignedIp = "Tunnel IP Addresses",
+    notEnrolledHint = "Not enrolled yet — tap below to register with MASQUE",
+    noEndpointsHint = "Tap scan to probe live Cloudflare MASQUE endpoints",
+    optimal = "Optimal",
+    selected = "Selected",
+    vpnPermissionDenied = "Android VPN permission is required to establish the tunnel."
 )
 
 val PersianStrings = AppStrings(
@@ -70,6 +86,7 @@ val PersianStrings = AppStrings(
     connect = "اتصال",
     disconnect = "قطع اتصال",
     connected = "متصل",
+    connecting = "در حال اتصال...",
     disconnected = "متصل نیست",
     activeTime = "زمان اتصال",
     tapToConnect = "برای اتصال ضربه بزنید",
@@ -84,10 +101,17 @@ val PersianStrings = AppStrings(
     aboutDesc = "Dev.Cop VPN یک کلاینت امن و قدرتمند بر پایه پروتکل MASQUE و پنل Dev.Cop است که دسترسی آزاد، پرسرعت و امن به اینترنت را فراهم می‌کند.",
     aboutSubDesc = "با استفاده از اسکنر هوشمند سرورها، سریع‌ترین و کمترین پینگ به صورت خودکار انتخاب می‌شود.",
     generateKey = "تولید جفت کلید جدید",
+    generatingKey = "در حال ثبت کلیدهای MASQUE...",
     scanEndpoints = "اسکن سرورها",
-    publicKey = "کلید عمومی",
+    publicKey = "کلید عمومی (ECDSA P-256)",
     privateKey = "کلید خصوصی",
-    defaultEndpoint = "سرور پیش‌فرض"
+    defaultEndpoint = "سرور فعال",
+    assignedIp = "آی‌پی‌های تونل",
+    notEnrolledHint = "هنوز کلیدی ثبت نشده — برای دریافت کلید ضربه بزنید",
+    noEndpointsHint = "برای بررسی پینگ سرورهای واقعی MASQUE دکمه اسکن را بزنید",
+    optimal = "بهینه",
+    selected = "انتخاب شده",
+    vpnPermissionDenied = "برای راه‌اندازی تونل VPN به اجازه سیستم نیاز است."
 )
 
 fun getStrings(language: String): AppStrings {

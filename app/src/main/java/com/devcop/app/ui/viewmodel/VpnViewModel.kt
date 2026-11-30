@@ -1,149 +1,222 @@
 package com.devcop.app.ui.viewmodel
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.devcop.app.data.MasqueAccount
 import com.devcop.app.data.MasqueKey
+import com.devcop.app.data.MasqueStorage
 import com.devcop.app.data.ScannedEndpoint
 import com.devcop.app.data.VpnSettings
-import kotlinx.coroutines.Job
+import com.devcop.app.masque.MasqueEndpointScanner
+import com.devcop.app.masque.MasqueRegistrar
+import com.devcop.app.service.VpnConnectionState
+import com.devcop.app.service.VpnForegroundService
+import com.devcop.app.service.VpnStateHolder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.util.UUID
 
 data class TrafficStats(
     val downloadMB: Double,
     val uploadMB: Double
 )
 
-class VpnViewModel : ViewModel() {
+class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val _isConnected = MutableStateFlow(false)
-    val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
+    private val storage = MasqueStorage(application.applicationContext)
+
+    val connectionState: StateFlow<VpnConnectionState> = VpnStateHolder.runtime
+        .map { it.state }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, VpnStateHolder.runtime.value.state)
+
+    val isConnected: StateFlow<Boolean> = VpnStateHolder.runtime
+        .map { it.state == VpnConnectionState.CONNECTED }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val isConnecting: StateFlow<Boolean> = VpnStateHolder.runtime
+        .map { it.state == VpnConnectionState.CONNECTING }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val trafficStats: StateFlow<TrafficStats> = VpnStateHolder.runtime
+        .map { rt ->
+            TrafficStats(
+                downloadMB = rt.rxBytes / (1024.0 * 1024.0),
+                uploadMB = rt.txBytes / (1024.0 * 1024.0)
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, TrafficStats(0.0, 0.0))
+
+    val currentPing: StateFlow<Int> = VpnStateHolder.runtime
+        .map { it.pingMs }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    val activeProtocolUsed: StateFlow<String> = VpnStateHolder.runtime
+        .map { it.activeProtocol }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
 
     private val _connectionTime = MutableStateFlow("00:00:00")
     val connectionTime: StateFlow<String> = _connectionTime.asStateFlow()
 
-    private val _trafficStats = MutableStateFlow(TrafficStats(0.0, 0.0))
-    val trafficStats: StateFlow<TrafficStats> = _trafficStats.asStateFlow()
+    private val _statusError = MutableStateFlow<String?>(null)
+    val statusError: StateFlow<String?> = _statusError.asStateFlow()
 
-    private val _currentPing = MutableStateFlow(38)
-    val currentPing: StateFlow<Int> = _currentPing.asStateFlow()
-
-    private var timerJob: Job? = null
-    private var secondsElapsed = 0
-
-    private val _currentKey = MutableStateFlow(
-        MasqueKey(
-            id = "1",
-            publicKey = "mq_pub_918237192837192837192",
-            privateKey = "mq_priv_*",
-            endpoint = "162.159.192.1:2408",
-            createdAt = "2026-11-29"
-        )
-    )
+    private val _currentKey = MutableStateFlow(loadKeyFromStorage())
     val currentKey: StateFlow<MasqueKey> = _currentKey.asStateFlow()
 
-    private val _scannedEndpoints = MutableStateFlow(
-        listOf(
-            ScannedEndpoint("162.159.192.1", 2408, 38, 0.0, 45.2, true),
-            ScannedEndpoint("162.159.193.5", 2408, 42, 0.5, 42.8, true),
-            ScannedEndpoint("162.159.195.10", 2408, 65, 1.2, 35.4, false),
-            ScannedEndpoint("188.114.96.3", 2408, 51, 0.0, 40.5, true)
-        )
-    )
+    private val _isGeneratingKey = MutableStateFlow(false)
+    val isGeneratingKey: StateFlow<Boolean> = _isGeneratingKey.asStateFlow()
+
+    private val _keyGenError = MutableStateFlow<String?>(null)
+    val keyGenError: StateFlow<String?> = _keyGenError.asStateFlow()
+
+    private val _scannedEndpoints = MutableStateFlow(storage.loadEndpoints())
     val scannedEndpoints: StateFlow<List<ScannedEndpoint>> = _scannedEndpoints.asStateFlow()
 
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
-    private val _settings = MutableStateFlow(
-        VpnSettings(
-            themeMode = "System Default",
-            accentColor = "Indigo",
-            language = "English",
-            protocolVersion = "HTTP/3 & HTTP/2 MASQUE",
-            mtu = 1280,
-            enableIPv6 = true
-        )
-    )
+    private val _scanError = MutableStateFlow<String?>(null)
+    val scanError: StateFlow<String?> = _scanError.asStateFlow()
+
+    private val _settings = MutableStateFlow(storage.loadSettings())
     val settings: StateFlow<VpnSettings> = _settings.asStateFlow()
 
-    fun toggleConnection() {
-        val nextState = !_isConnected.value
-        _isConnected.value = nextState
-        if (nextState) {
-            startSessionTimer()
-        } else {
-            stopSessionTimer()
-        }
-    }
-
-    private fun startSessionTimer() {
-        secondsElapsed = 0
-        _trafficStats.value = TrafficStats(0.5, 0.2)
-        _currentPing.value = (32..55).random()
-        timerJob?.cancel()
-        timerJob = viewModelScope.launch {
-            while (_isConnected.value) {
-                delay(1000L)
-                secondsElapsed++
-                val hrs = secondsElapsed / 3600
-                val mins = (secondsElapsed % 3600) / 60
-                val secs = secondsElapsed % 60
-                _connectionTime.value = String.format("%02d:%02d:%02d", hrs, mins, secs)
-
-                // Fluctuate ping slightly for real-time feel
-                if (secondsElapsed % 5 == 0) {
-                    _currentPing.value = (30..60).random()
+    init {
+        viewModelScope.launch {
+            VpnStateHolder.runtime.collect { rt ->
+                if (rt.state == VpnConnectionState.ERROR && !rt.errorMessage.isNullOrBlank()) {
+                    _statusError.value = rt.errorMessage
+                } else if (rt.state == VpnConnectionState.CONNECTING || rt.state == VpnConnectionState.CONNECTED) {
+                    _statusError.value = null
                 }
+                if (rt.state == VpnConnectionState.CONNECTED) {
+                    // Refresh displayed key in case service auto-enrolled an account on first connect
+                    _currentKey.value = loadKeyFromStorage()
+                }
+            }
+        }
 
-                val current = _trafficStats.value
-                _trafficStats.value = TrafficStats(
-                    downloadMB = current.downloadMB + 1.25,
-                    uploadMB = current.uploadMB + 0.45
-                )
+        // Real elapsed duration clock synchronized with VpnStateHolder.connectedSinceMs
+        viewModelScope.launch {
+            while (true) {
+                val rt = VpnStateHolder.runtime.value
+                if (rt.state == VpnConnectionState.CONNECTED && rt.connectedSinceMs > 0L) {
+                    val elapsedSec = ((System.currentTimeMillis() - rt.connectedSinceMs) / 1000L).coerceAtLeast(0L)
+                    val hrs = elapsedSec / 3600L
+                    val mins = (elapsedSec % 3600L) / 60L
+                    val secs = elapsedSec % 60L
+                    _connectionTime.value = String.format("%02d:%02d:%02d", hrs, mins, secs)
+                } else {
+                    _connectionTime.value = "00:00:00"
+                }
+                delay(1000L)
             }
         }
     }
 
-    private fun stopSessionTimer() {
-        timerJob?.cancel()
-        _connectionTime.value = "00:00:00"
-        _trafficStats.value = TrafficStats(0.0, 0.0)
+    private fun loadKeyFromStorage(): MasqueKey {
+        val acct = storage.loadAccount()
+        return if (acct != null) {
+            acct.toMasqueKey()
+        } else {
+            MasqueKey(
+                id = "",
+                publicKey = "",
+                privateKey = "",
+                endpoint = storage.loadEndpoints().firstOrNull()?.let { "${it.ipAddress}:${it.port}" } ?: "162.159.198.2:443",
+                createdAt = ""
+            )
+        }
     }
 
-    fun generateNewKey() {
-        val randId = UUID.randomUUID().toString().take(6)
-        _currentKey.value = MasqueKey(
-            id = randId,
-            publicKey = "mq_pub_${UUID.randomUUID().toString().replace("-", "").take(20)}",
-            privateKey = "mq_priv_*",
-            endpoint = _scannedEndpoints.value.firstOrNull { it.isOptimal }?.let { "${it.ipAddress}:${it.port}" } ?: "162.159.192.1:2408",
-            createdAt = "2026-11-29"
+    private fun MasqueAccount.toMasqueKey(): MasqueKey = MasqueKey(
+        id = deviceId,
+        publicKey = publicKeySpkiBase64,
+        privateKey = "ECDSA P-256 (PKCS#8 • ${privateKeyPkcs8Base64.take(12)}...)",
+        endpoint = endpoint,
+        createdAt = createdAt,
+        ipv4 = ipv4,
+        ipv6 = ipv6
+    )
+
+    fun startVpnConnection() {
+        _statusError.value = null
+        val endpoint = _currentKey.value.endpoint.ifBlank { "162.159.198.2:443" }
+        VpnForegroundService.startConnect(
+            context = getApplication(),
+            endpoint = endpoint,
+            protocol = _settings.value.protocolVersion
         )
     }
 
+    fun stopVpnConnection() {
+        VpnForegroundService.stopDisconnect(getApplication())
+    }
+
+    fun setStatusError(message: String) {
+        _statusError.value = message
+    }
+
+    fun clearStatusError() {
+        _statusError.value = null
+    }
+
+    fun generateNewKey() {
+        if (_isGeneratingKey.value) return
+        viewModelScope.launch {
+            _isGeneratingKey.value = true
+            _keyGenError.value = null
+            val scannedBest = _scannedEndpoints.value.firstOrNull()?.let { "${it.ipAddress}:${it.port}" }
+            val result = MasqueRegistrar.register(defaultEndpoint = scannedBest)
+            result.onSuccess { account ->
+                storage.saveAccount(account)
+                _currentKey.value = account.toMasqueKey()
+            }.onFailure { err ->
+                _keyGenError.value = err.message ?: "Failed to register MASQUE keys"
+            }
+            _isGeneratingKey.value = false
+        }
+    }
+
     fun startScanning() {
-        _isScanning.value = true
-        val newEndpoints = listOf(
-            ScannedEndpoint("162.159.192.${(1..250).random()}", 2408, (25..45).random(), 0.0, (40..60).random().toDouble(), true),
-            ScannedEndpoint("162.159.193.${(1..250).random()}", 2408, (46..80).random(), 0.5, (30..45).random().toDouble(), true),
-            ScannedEndpoint("162.159.195.${(1..250).random()}", 2408, (81..150).random(), 2.1, (10..25).random().toDouble(), false),
-            ScannedEndpoint("188.114.96.${(1..250).random()}", 2408, (35..55).random(), 0.0, (38..52).random().toDouble(), true)
-        ).sortedBy { it.pingMs }
+        if (_isScanning.value) return
+        viewModelScope.launch {
+            _isScanning.value = true
+            _scanError.value = null
+            try {
+                val results = MasqueEndpointScanner.scan(_settings.value.protocolVersion)
+                if (results.isEmpty()) {
+                    _scanError.value = "No reachable MASQUE endpoints found. Check network connectivity."
+                } else {
+                    _scannedEndpoints.value = results
+                    storage.saveEndpoints(results)
+                    val best = results.first()
+                    selectEndpoint(best)
+                }
+            } catch (t: Throwable) {
+                _scanError.value = t.message ?: "Endpoint scan failed"
+            } finally {
+                _isScanning.value = false
+            }
+        }
+    }
 
-        _scannedEndpoints.value = newEndpoints
-
-        val bestEndpoint = newEndpoints.firstOrNull { it.isOptimal && it.packetLoss == 0.0 } ?: newEndpoints.first()
-        _currentKey.value = _currentKey.value.copy(endpoint = "${bestEndpoint.ipAddress}:${bestEndpoint.port}")
-
-        _isScanning.value = false
+    fun selectEndpoint(endpoint: ScannedEndpoint) {
+        val formatted = "${endpoint.ipAddress}:${endpoint.port}"
+        _currentKey.value = _currentKey.value.copy(endpoint = formatted)
+        storage.loadAccount()?.let { acct ->
+            storage.saveAccount(acct.copy(endpoint = formatted))
+        }
     }
 
     fun updateSettings(newSettings: VpnSettings) {
         _settings.value = newSettings
+        storage.saveSettings(newSettings)
     }
 }
