@@ -113,6 +113,28 @@ class MasqueScannerParityTest {
     }
 
     @Test
+    fun `preferred peer is first when included in the selected IP family`() {
+        val pool = listOf("162.159.198.1" to 443, "162.159.198.255" to 443)
+        val preferred = AetherGatewayPool.prioritizePreferredPeer(
+            candidates = pool,
+            preferredPeer = "162.159.198.255:443",
+            ipScan = IpScan.V4
+        )
+        assertEquals("162.159.198.255" to 443, preferred.first())
+        assertEquals(1, preferred.count { it == ("162.159.198.255" to 443) })
+
+        val ignoredForV6 = AetherGatewayPool.prioritizePreferredPeer(pool, "162.159.198.255:443", IpScan.V6)
+        assertEquals(pool, ignoredForV6)
+        val excluded = AetherGatewayPool.prioritizePreferredPeer(
+            pool,
+            "162.159.198.255:443",
+            IpScan.V4,
+            avoidIps = setOf("162.159.198.255")
+        )
+        assertEquals(pool, excluded)
+    }
+
+    @Test
     fun `masqueSniOf validates domains per Aether quic rules`() {
         assertEquals("www.cloudflare.com", MasqueTlsConfig.masqueSniOf(null).getOrThrow())
         assertEquals("www.cloudflare.com", MasqueTlsConfig.masqueSniOf("   ").getOrThrow())

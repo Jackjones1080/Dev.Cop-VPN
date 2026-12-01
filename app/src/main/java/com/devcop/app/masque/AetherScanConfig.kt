@@ -273,6 +273,20 @@ object AetherGatewayPool {
         }
     }
 
+    internal fun prioritizePreferredPeer(
+        candidates: List<Pair<String, Int>>,
+        preferredPeer: String?,
+        ipScan: IpScan,
+        avoidIps: Set<String> = emptySet()
+    ): List<Pair<String, Int>> {
+        val endpoint = AetherEndpoint.parse(preferredPeer) ?: return candidates
+        val isV6 = ':' in endpoint.host
+        if ((isV6 && !ipScan.wantV6) || (!isV6 && !ipScan.wantV4)) return candidates
+        val peer = endpoint.host to endpoint.port
+        if (leaveOut(listOf(peer), avoidIps).isEmpty()) return candidates
+        return listOf(peer) + candidates.filterNot { it == peer }
+    }
+
     /**
      * Exact port/family/pool candidate ordering from Aether `prober.rs::build_candidates`:
      * 1. IPv4 gateways/seeds on primary port (443)

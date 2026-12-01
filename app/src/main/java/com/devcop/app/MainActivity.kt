@@ -88,6 +88,7 @@ fun PattNgApp(viewModel: VpnViewModel = viewModel()) {
     val isScanning by viewModel.isScanning.collectAsState()
     val scanProgress by viewModel.scanProgress.collectAsState()
     val scanError by viewModel.scanError.collectAsState()
+    val scanLog by viewModel.scanLog.collectAsState()
     val settings by viewModel.settings.collectAsState()
 
     val strings = getStrings(settings.language)
@@ -200,15 +201,33 @@ fun PattNgApp(viewModel: VpnViewModel = viewModel()) {
                     scanProgress = scanProgress,
                     scanMode = settings.scanMode,
                     scanIpVersion = settings.scanIpVersion,
+                    scanTransport = settings.scanTransport,
+                    scanAddress = settings.scanAddress,
+                    scanPort = settings.scanPort,
+                    masqueSni = settings.masqueSni,
+                    scanLog = scanLog,
                     errorMessage = scanError,
                     language = settings.language,
                     onStartScan = { viewModel.startScanning() },
+                    onCancelScan = { viewModel.cancelScanning() },
                     onSelectEndpoint = { ep -> viewModel.selectEndpoint(ep) },
                     onScanModeChange = { nextMode ->
                         viewModel.updateSettings(settings.copy(scanMode = nextMode))
                     },
                     onScanIpVersionChange = { nextIp ->
                         viewModel.updateSettings(settings.copy(scanIpVersion = nextIp))
+                    },
+                    onScanTransportChange = { nextTransport ->
+                        viewModel.updateSettings(settings.copy(scanTransport = nextTransport))
+                    },
+                    onScanAddressChange = { address ->
+                        viewModel.updateSettings(settings.copy(scanAddress = address))
+                    },
+                    onScanPortChange = { port ->
+                        viewModel.updateSettings(settings.copy(scanPort = port))
+                    },
+                    onMasqueSniChange = { sni ->
+                        viewModel.updateSettings(settings.copy(masqueSni = sni))
                     }
                 )
                 3 -> SettingsScreen(

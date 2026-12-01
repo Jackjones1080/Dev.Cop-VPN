@@ -51,6 +51,9 @@ data class VpnSettings(
     val enableIPv6: Boolean = true,
     val masqueSni: String = MasqueTlsConfig.DEFAULT_MASQUE_SNI,
     val scanMode: String = "balanced",        // "turbo", "balanced", "verified", "thorough", "ironclad"
-    val scanIpVersion: String = "v4",         // "v4", "v6", "both"
+    val scanIpVersion: String = "both",       // "v4", "v6", "both"
+    val scanTransport: String = "HTTP/2 MASQUE", // HTTP/2, HTTP/3, or automatic H3->H2 fallback
+    val scanAddress: String = "162.159.198.255",
+    val scanPort: String = "443",
     val zeroTrustScan: Boolean = false
 )

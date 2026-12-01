@@ -65,7 +65,9 @@ object MasqueEndpointScanner {
         dataCheck: Boolean = true,
         account: MasqueAccount? = null,
         avoidIps: Set<String> = emptySet(),
-        onProgress: ((ScanProgress) -> Unit)? = null
+        preferredPeer: String? = null,
+        onProgress: ((ScanProgress) -> Unit)? = null,
+        onCandidateResult: ((String, ScannedEndpoint?) -> Unit)? = null
     ): ScannedEndpoint? = scan(
         protocolVersion = protocolVersion,
         scanMode = scanMode,
@@ -75,7 +77,9 @@ object MasqueEndpointScanner {
         dataCheck = dataCheck,
         account = account,
         avoidIps = avoidIps,
-        onProgress = onProgress
+        preferredPeer = preferredPeer,
+        onProgress = onProgress,
+        onCandidateResult = onCandidateResult
     ).firstOrNull()
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -88,7 +92,9 @@ object MasqueEndpointScanner {
         dataCheck: Boolean = true,
         account: MasqueAccount? = null,
         avoidIps: Set<String> = emptySet(),
-        onProgress: ((ScanProgress) -> Unit)? = null
+        preferredPeer: String? = null,
+        onProgress: ((ScanProgress) -> Unit)? = null,
+        onCandidateResult: ((String, ScannedEndpoint?) -> Unit)? = null
     ): List<ScannedEndpoint> = withContext(Dispatchers.IO) {
         val resolvedSni = MasqueTlsConfig.masqueSniOrDefault(sni)
         val strategy = scanMode.strategy()
@@ -103,14 +109,19 @@ object MasqueEndpointScanner {
             }
         }
 
-        val candidates = AetherGatewayPool.leaveOut(
-            AetherGatewayPool.buildCandidates(
-                strategy = strategy,
-                ports = AetherGatewayPool.MASQUE_PORTS,
-                ipScan = effectiveIpScan,
-                team = team
+        val candidates = AetherGatewayPool.prioritizePreferredPeer(
+            candidates = AetherGatewayPool.leaveOut(
+                AetherGatewayPool.buildCandidates(
+                    strategy = strategy,
+                    ports = AetherGatewayPool.MASQUE_PORTS,
+                    ipScan = effectiveIpScan,
+                    team = team
+                ),
+                avoidIps
             ),
-            avoidIps
+            preferredPeer = preferredPeer,
+            ipScan = effectiveIpScan,
+            avoidIps = avoidIps
         )
         if (candidates.isEmpty()) return@withContext emptyList()
 
@@ -142,6 +153,7 @@ object MasqueEndpointScanner {
                         ironclad = ironclad,
                         timeoutMs = strategy.perProbeTimeoutMs
                     )
+                    onCandidateResult?.invoke(AetherEndpoint.formatHostPort(ip, port), verified)
                     resultChannel.trySend(verified)
                 }
             }

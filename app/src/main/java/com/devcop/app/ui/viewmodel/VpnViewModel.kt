@@ -16,6 +16,8 @@ import com.devcop.app.masque.ScanMode
 import com.devcop.app.service.VpnConnectionState
 import com.devcop.app.service.VpnForegroundService
 import com.devcop.app.service.VpnStateHolder
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -89,6 +91,10 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _scanError = MutableStateFlow<String?>(null)
     val scanError: StateFlow<String?> = _scanError.asStateFlow()
+
+    private val _scanLog = MutableStateFlow<List<String>>(emptyList())
+    val scanLog: StateFlow<List<String>> = _scanLog.asStateFlow()
+    private var scanJob: Job? = null
 
     private val _settings = MutableStateFlow(storage.loadSettings())
     val settings: StateFlow<VpnSettings> = _settings.asStateFlow()
@@ -192,35 +198,63 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startScanning() {
         if (_isScanning.value) return
-        viewModelScope.launch {
+        scanJob = viewModelScope.launch {
             _isScanning.value = true
             _scanError.value = null
             _scanProgress.value = null
+            _scanLog.value = emptyList()
+            val currentSettings = _settings.value
+            val preferredPeer = AetherEndpoint.of(currentSettings.scanAddress, currentSettings.scanPort)?.toString()
+            appendScanLog("Starting Aether MASQUE scan: ${currentSettings.scanMode}, ${currentSettings.scanIpVersion}, ${currentSettings.scanTransport}, ${preferredPeer ?: "no preferred peer"}")
             try {
-                val currentSettings = _settings.value
                 val results = MasqueEndpointScanner.scan(
-                    protocolVersion = currentSettings.protocolVersion,
+                    protocolVersion = currentSettings.scanTransport,
                     scanMode = ScanMode.parse(currentSettings.scanMode),
                     ipScan = IpScan.parse(currentSettings.scanIpVersion),
                     sni = currentSettings.masqueSni,
                     team = currentSettings.zeroTrustScan,
                     account = storage.loadAccount(),
-                    onProgress = { progress -> _scanProgress.value = progress }
+                    preferredPeer = preferredPeer,
+                    onProgress = { progress ->
+                        _scanProgress.value = progress
+                        if (progress.probed % 32 == 0) {
+                            appendScanLog("[*] probed ${progress.probed}/${progress.total}; found=${progress.found}")
+                        }
+                    },
+                    onCandidateResult = { peer, result ->
+                        result?.let { appendScanLog("[+] candidate ok $peer rtt=${it.pingMs}ms") }
+                    }
                 )
                 if (results.isEmpty()) {
                     _scanError.value = "No verified MASQUE endpoints found. Check network connectivity or scan mode."
+                    appendScanLog("[-] scan completed: no verified endpoints")
                 } else {
                     _scannedEndpoints.value = results
                     storage.saveEndpoints(results)
                     val best = results.first()
                     selectEndpoint(best)
+                    appendScanLog("[+] selected best endpoint ${best.formattedEndpoint()} (${best.pingMs}ms)")
                 }
+            } catch (cancelled: CancellationException) {
+                appendScanLog("[!] scan cancelled")
+                throw cancelled
             } catch (t: Throwable) {
                 _scanError.value = t.message ?: "Endpoint scan failed"
+                appendScanLog("[-] scan failed: ${t.message ?: "Endpoint scan failed"}")
             } finally {
                 _isScanning.value = false
+                scanJob = null
             }
         }
+    }
+
+    fun cancelScanning() {
+        scanJob?.cancel()
+    }
+
+    private val scanLogLock = Any()
+    private fun appendScanLog(line: String) {
+        synchronized(scanLogLock) { _scanLog.value = (_scanLog.value + line).takeLast(250) }
     }
 
     fun selectEndpoint(endpoint: ScannedEndpoint) {
