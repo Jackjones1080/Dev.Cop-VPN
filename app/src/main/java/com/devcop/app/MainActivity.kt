@@ -86,6 +86,7 @@ fun PattNgApp(viewModel: VpnViewModel = viewModel()) {
     val keyGenError by viewModel.keyGenError.collectAsState()
     val scannedEndpoints by viewModel.scannedEndpoints.collectAsState()
     val isScanning by viewModel.isScanning.collectAsState()
+    val scanProgress by viewModel.scanProgress.collectAsState()
     val scanError by viewModel.scanError.collectAsState()
     val settings by viewModel.settings.collectAsState()
 
@@ -196,10 +197,19 @@ fun PattNgApp(viewModel: VpnViewModel = viewModel()) {
                     endpoints = scannedEndpoints,
                     selectedEndpoint = currentKey.endpoint,
                     isScanning = isScanning,
+                    scanProgress = scanProgress,
+                    scanMode = settings.scanMode,
+                    scanIpVersion = settings.scanIpVersion,
                     errorMessage = scanError,
                     language = settings.language,
                     onStartScan = { viewModel.startScanning() },
-                    onSelectEndpoint = { ep -> viewModel.selectEndpoint(ep) }
+                    onSelectEndpoint = { ep -> viewModel.selectEndpoint(ep) },
+                    onScanModeChange = { nextMode ->
+                        viewModel.updateSettings(settings.copy(scanMode = nextMode))
+                    },
+                    onScanIpVersionChange = { nextIp ->
+                        viewModel.updateSettings(settings.copy(scanIpVersion = nextIp))
+                    }
                 )
                 3 -> SettingsScreen(
                     settings = settings,

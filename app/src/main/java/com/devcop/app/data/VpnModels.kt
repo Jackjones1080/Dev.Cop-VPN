@@ -1,5 +1,7 @@
 package com.devcop.app.data
 
+import com.devcop.app.masque.AetherEndpoint
+import com.devcop.app.masque.MasqueTlsConfig
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -35,7 +37,9 @@ data class ScannedEndpoint(
     val speedMbps: Double,
     val isOptimal: Boolean,
     val protocol: String = "HTTP/3 & HTTP/2"
-)
+) {
+    fun formattedEndpoint(): String = AetherEndpoint.formatHostPort(ipAddress, port)
+}
 
 @Serializable
 data class VpnSettings(
@@ -44,5 +48,9 @@ data class VpnSettings(
     val language: String = "English",         // "English", "Persian"
     val protocolVersion: String = "HTTP/3 & HTTP/2", // "HTTP/3 MASQUE", "HTTP/2 MASQUE", "HTTP/3 & HTTP/2"
     val mtu: Int = 1280,
-    val enableIPv6: Boolean = true
+    val enableIPv6: Boolean = true,
+    val masqueSni: String = MasqueTlsConfig.DEFAULT_MASQUE_SNI,
+    val scanMode: String = "balanced",        // "turbo", "balanced", "verified", "thorough", "ironclad"
+    val scanIpVersion: String = "v4",         // "v4", "v6", "both"
+    val zeroTrustScan: Boolean = false
 )

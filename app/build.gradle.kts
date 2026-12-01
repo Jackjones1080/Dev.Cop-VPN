@@ -88,6 +88,7 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.tech.kwik.kwik)
+    implementation(libs.tech.kwik.agent15)
     implementation(libs.tech.kwik.qpack)
 
     testImplementation(libs.junit)

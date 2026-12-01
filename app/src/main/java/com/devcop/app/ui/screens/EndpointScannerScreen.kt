@@ -2,9 +2,11 @@ package com.devcop.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Refresh
@@ -16,6 +18,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.devcop.app.data.ScannedEndpoint
+import com.devcop.app.masque.IpScan
+import com.devcop.app.masque.MasqueEndpointScanner
+import com.devcop.app.masque.ScanMode
 import com.devcop.app.ui.theme.getStrings
 
 @Composable
@@ -23,12 +28,32 @@ fun EndpointScannerScreen(
     endpoints: List<ScannedEndpoint>,
     selectedEndpoint: String,
     isScanning: Boolean,
+    scanProgress: MasqueEndpointScanner.ScanProgress?,
+    scanMode: String,
+    scanIpVersion: String,
     errorMessage: String?,
     language: String,
     onStartScan: () -> Unit,
-    onSelectEndpoint: (ScannedEndpoint) -> Unit
+    onSelectEndpoint: (ScannedEndpoint) -> Unit,
+    onScanModeChange: (String) -> Unit,
+    onScanIpVersionChange: (String) -> Unit
 ) {
     val strings = getStrings(language)
+    val activeScanMode = ScanMode.parse(scanMode)
+    val activeIpScan = IpScan.parse(scanIpVersion)
+
+    val modeOptions = listOf(
+        ScanMode.BALANCED to "Balanced",
+        ScanMode.TURBO to "Turbo",
+        ScanMode.VERIFIED to "Verified",
+        ScanMode.THOROUGH to "Thorough",
+        ScanMode.IRONCLAD to "Ironclad"
+    )
+    val ipOptions = listOf(
+        IpScan.V4 to "IPv4",
+        IpScan.V6 to "IPv6",
+        IpScan.BOTH to "Dual"
+    )
 
     Scaffold(
         floatingActionButton = {
@@ -60,9 +85,75 @@ fun EndpointScannerScreen(
                 }
             }
 
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        modeOptions.forEach { (mode, label) ->
+                            FilterChip(
+                                selected = activeScanMode == mode,
+                                enabled = !isScanning,
+                                onClick = { onScanModeChange(mode.type) },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("scanner_chip_mode_${mode.type}")
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ipOptions.forEach { (ipOpt, label) ->
+                            FilterChip(
+                                selected = activeIpScan == ipOpt,
+                                enabled = !isScanning,
+                                onClick = { onScanIpVersionChange(ipOpt.type) },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("scanner_chip_ip_${ipOpt.type}")
+                            )
+                        }
+                    }
+                }
+            }
+
             if (isScanning) {
                 item {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val progress = scanProgress
+                        if (progress != null && progress.total > 0) {
+                            LinearProgressIndicator(
+                                progress = { (progress.probed.toFloat() / progress.total.toFloat()).coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("scan_progress_bar")
+                            )
+                            val summary = String.format(
+                                strings.scanProgressFormat,
+                                progress.probed,
+                                progress.total,
+                                progress.found
+                            ) + (progress.bestPingMs?.let { " • ${it}ms" } ?: "")
+                            Text(
+                                text = summary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("scan_progress_text")
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("scan_progress_bar")
+                            )
+                        }
+                    }
                 }
             }
 
@@ -98,7 +189,7 @@ fun EndpointScannerScreen(
             }
 
             items(endpoints) { ep ->
-                val epString = "${ep.ipAddress}:${ep.port}"
+                val epString = ep.formattedEndpoint()
                 val isSelected = selectedEndpoint == epString
                 Card(
                     modifier = Modifier
@@ -115,7 +206,7 @@ fun EndpointScannerScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = epString,
                                 style = MaterialTheme.typography.titleMedium,

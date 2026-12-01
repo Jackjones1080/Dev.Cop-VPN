@@ -35,7 +35,20 @@ data class AppStrings(
     val noEndpointsHint: String,
     val optimal: String,
     val selected: String,
-    val vpnPermissionDenied: String
+    val vpnPermissionDenied: String,
+    val masqueTransportTitle: String,
+    val masqueSniLabel: String,
+    val masqueSniHint: String,
+    val masqueSniInvalid: String,
+    val resetDefault: String,
+    val scanModeLabel: String,
+    val scanIpVersionLabel: String,
+    val zeroTrustScanLabel: String,
+    val zeroTrustScanHint: String,
+    val scanProgressFormat: String,
+    val openSourceTitle: String,
+    val openSourceDesc: String,
+    val tlsLimitationNote: String
 )
 
 val EnglishStrings = AppStrings(
@@ -61,7 +74,7 @@ val EnglishStrings = AppStrings(
     language = "Language",
     aboutTitle = "About Dev.Cop VPN",
     aboutDesc = "Dev.Cop VPN is a robust VPN client built on the IETF MASQUE protocol. It connects with Dev.Cop Panel (https://rezafkh.github.io/devcop-landing/) to provide greater accessibility and a secure, fast connection to the Internet.",
-    aboutSubDesc = "Using integrated Warpscout endpoint scanning, the app automatically detects and configures the lowest-latency edge nodes for optimal performance.",
+    aboutSubDesc = "Its endpoint scanner probes live Cloudflare WARP MASQUE gateways over HTTP/3 and HTTP/2, validating RFC 9484 CONNECT and real tunneled DNS/HTTP 204 traffic.",
     generateKey = "Generate New Key Pair",
     generatingKey = "Enrolling MASQUE Keys...",
     scanEndpoints = "Scan Endpoints",
@@ -73,7 +86,20 @@ val EnglishStrings = AppStrings(
     noEndpointsHint = "Tap scan to probe live Cloudflare MASQUE endpoints",
     optimal = "Optimal",
     selected = "Selected",
-    vpnPermissionDenied = "Android VPN permission is required to establish the tunnel."
+    vpnPermissionDenied = "Android VPN permission is required to establish the tunnel.",
+    masqueTransportTitle = "MASQUE Transport & Scanner",
+    masqueSniLabel = "MASQUE SNI",
+    masqueSniHint = "Default: www.cloudflare.com",
+    masqueSniInvalid = "Enter a valid domain name (IP addresses are not allowed).",
+    resetDefault = "Reset",
+    scanModeLabel = "Scan Mode",
+    scanIpVersionLabel = "Scan IP Version",
+    zeroTrustScanLabel = "Zero Trust Pools",
+    zeroTrustScanHint = "Prioritize Cloudflare Zero Trust / Team CIDRs (162.159.197.0/24)",
+    scanProgressFormat = "Probed %1\$d / %2\$d • Found %3\$d",
+    openSourceTitle = "Open-Source & Protocol Notices",
+    openSourceDesc = "MASQUE endpoint scanning, pool ordering, SPKI pins, and RFC 9484 validation logic align with PattNG (patterniha/PattNG) and Aether (CluvexStudio/aether, commit d58f9d56, GNU AGPL-3.0). Dev.Cop VPN keeps independent branding per Aether TRADEMARK.md.",
+    tlsLimitationNote = "Android managed Conscrypt/Kwik stacks configure Chrome TLS 1.3/1.2 ciphers, ALPN, SNI, and X25519/P-256/P-384 without native BoringSSL hooks for GREASE signature algorithms or ML-KEM."
 )
 
 val PersianStrings = AppStrings(
@@ -99,7 +125,7 @@ val PersianStrings = AppStrings(
     language = "زبان برنامه",
     aboutTitle = "درباره ما",
     aboutDesc = "Dev.Cop VPN یک کلاینت امن و قدرتمند بر پایه پروتکل MASQUE و پنل Dev.Cop است که دسترسی آزاد، پرسرعت و امن به اینترنت را فراهم می‌کند.",
-    aboutSubDesc = "با استفاده از اسکنر هوشمند سرورها، سریع‌ترین و کمترین پینگ به صورت خودکار انتخاب می‌شود.",
+    aboutSubDesc = "اسکنر سرورها گیت‌وی‌های واقعی MASQUE را با هندشیک TLS، تایید RFC 9484 و تست ترافیک واقعی داخل تونل بررسی و کمترین پینگ را انتخاب می‌کند.",
     generateKey = "تولید جفت کلید جدید",
     generatingKey = "در حال ثبت کلیدهای MASQUE...",
     scanEndpoints = "اسکن سرورها",
@@ -111,7 +137,20 @@ val PersianStrings = AppStrings(
     noEndpointsHint = "برای بررسی پینگ سرورهای واقعی MASQUE دکمه اسکن را بزنید",
     optimal = "بهینه",
     selected = "انتخاب شده",
-    vpnPermissionDenied = "برای راه‌اندازی تونل VPN به اجازه سیستم نیاز است."
+    vpnPermissionDenied = "برای راه‌اندازی تونل VPN به اجازه سیستم نیاز است.",
+    masqueTransportTitle = "تنظیمات اسکنر و MASQUE",
+    masqueSniLabel = "دامنه SNI برای MASQUE",
+    masqueSniHint = "پیش‌فرض: www.cloudflare.com",
+    masqueSniInvalid = "یک نام دامنه معتبر وارد کنید (آدرس IP مجاز نیست).",
+    resetDefault = "بازنشانی",
+    scanModeLabel = "حالت اسکن",
+    scanIpVersionLabel = "نسخه IP اسکن",
+    zeroTrustScanLabel = "رنج‌های Zero Trust",
+    zeroTrustScanHint = "اولویت‌دهی به رنج‌های سازمانی و Zero Trust (162.159.197.0/24)",
+    scanProgressFormat = "بررسی %1\$d از %2\$d • یافت‌شده: %3\$d",
+    openSourceTitle = "مجوزهای متن‌باز و پروتکل",
+    openSourceDesc = "منطق اسکن سرورها، ترتیب رنج‌ها، پین‌های SPKI و اعتبارسنجی RFC 9484 با پروژه PattNG و سورس Aether (CluvexStudio/aether، کامیت d58f9d56، مجوز GNU AGPL-3.0) همگام‌سازی شده و برند مستقل Dev.Cop VPN طبق TRADEMARK.md حفظ شده است.",
+    tlsLimitationNote = "پشته TLS مدیریت‌شده اندروید (Conscrypt و Kwik) ترتیب رمزهای Chrome، ALPN، SNI و X25519/P-256/P-384 را اعمال می‌کند؛ اما بدون باینری بومی BoringSSL از الگوریتم‌های GREASE و ML-KEM پشتیبانی نمی‌کند."
 )
 
 fun getStrings(language: String): AppStrings {

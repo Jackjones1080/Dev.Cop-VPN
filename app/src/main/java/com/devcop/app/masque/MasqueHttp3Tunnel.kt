@@ -37,6 +37,8 @@ class MasqueHttp3Tunnel(
     private val clientCertificate: X509Certificate,
     private val clientPrivateKey: PrivateKey,
     private val peerPublicKey: PublicKey?,
+    private val sni: String = MasqueTlsConfig.DEFAULT_MASQUE_SNI,
+    private val connectTimeoutMs: Long = 7_000L,
     private val protectDatagramSocket: (DatagramSocket) -> Boolean
 ) : MasqueTunnel {
 
@@ -62,6 +64,7 @@ class MasqueHttp3Tunnel(
     ) {
         val serverSettingsReady = CompletableDeferred<Unit>()
         val datagramExecutor = Executors.newSingleThreadExecutor()
+        val resolvedSni = MasqueTlsConfig.masqueSniOrDefault(sni)
 
         try {
             withContext(Dispatchers.IO) {
@@ -80,24 +83,26 @@ class MasqueHttp3Tunnel(
                     }
                 }
 
-                val conn = QuicClientConnection.newBuilder()
-                    .host(MasqueHttp2Tunnel.MASQUE_SNI)
+                val builder = QuicClientConnection.newBuilder()
+                    .host(resolvedSni)
                     .proxy(endpointIp)
                     .port(endpointPort)
                     .applicationProtocol("h3")
                     .connectionIdLength(20)
-                    .connectTimeout(Duration.ofSeconds(7))
+                    .connectTimeout(Duration.ofMillis(connectTimeoutMs))
                     .maxIdleTimeout(Duration.ofSeconds(30))
                     .clientCertificate(clientCertificate)
                     .clientCertificateKey(clientPrivateKey)
-                    .customTrustManager(DerCertGenerator.createPinningTrustManager(peerPublicKey))
+                    .customTrustManager(DerCertGenerator.createPinningTrustManager(peerPublicKey, resolvedSni))
                     .noServerHostnameVerification()
                     .socketFactory(socketFactory)
                     .enableDatagramExtension()
                     .maxOpenPeerInitiatedUnidirectionalStreams(3)
                     .maxOpenPeerInitiatedBidirectionalStreams(0)
                     .logger(NullLogger())
-                    .build()
+
+                MasqueTlsConfig.applyChromeH3Profile(builder)
+                val conn = builder.build()
 
                 quicConnection = conn
 
@@ -183,7 +188,7 @@ class MasqueHttp3Tunnel(
                 reqStream.outputStream.flush()
 
                 // Read HTTP/3 response HEADERS frame
-                val statusCode = withTimeout(7_000L) {
+                val statusCode = withTimeout(connectTimeoutMs.coerceAtLeast(3_000L)) {
                     readConnectResponseStatus(reqStream.inputStream)
                 }
                 if (statusCode !in 200..299) {

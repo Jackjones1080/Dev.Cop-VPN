@@ -8,8 +8,11 @@ import com.devcop.app.data.MasqueKey
 import com.devcop.app.data.MasqueStorage
 import com.devcop.app.data.ScannedEndpoint
 import com.devcop.app.data.VpnSettings
+import com.devcop.app.masque.AetherEndpoint
+import com.devcop.app.masque.IpScan
 import com.devcop.app.masque.MasqueEndpointScanner
 import com.devcop.app.masque.MasqueRegistrar
+import com.devcop.app.masque.ScanMode
 import com.devcop.app.service.VpnConnectionState
 import com.devcop.app.service.VpnForegroundService
 import com.devcop.app.service.VpnStateHolder
@@ -81,6 +84,9 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
+    private val _scanProgress = MutableStateFlow<MasqueEndpointScanner.ScanProgress?>(null)
+    val scanProgress: StateFlow<MasqueEndpointScanner.ScanProgress?> = _scanProgress.asStateFlow()
+
     private val _scanError = MutableStateFlow<String?>(null)
     val scanError: StateFlow<String?> = _scanError.asStateFlow()
 
@@ -129,7 +135,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                 id = "",
                 publicKey = "",
                 privateKey = "",
-                endpoint = storage.loadEndpoints().firstOrNull()?.let { "${it.ipAddress}:${it.port}" } ?: "162.159.198.2:443",
+                endpoint = storage.loadEndpoints().firstOrNull()?.formattedEndpoint() ?: "162.159.198.2:443",
                 createdAt = ""
             )
         }
@@ -172,7 +178,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _isGeneratingKey.value = true
             _keyGenError.value = null
-            val scannedBest = _scannedEndpoints.value.firstOrNull()?.let { "${it.ipAddress}:${it.port}" }
+            val scannedBest = _scannedEndpoints.value.firstOrNull()?.formattedEndpoint()
             val result = MasqueRegistrar.register(defaultEndpoint = scannedBest)
             result.onSuccess { account ->
                 storage.saveAccount(account)
@@ -189,10 +195,20 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _isScanning.value = true
             _scanError.value = null
+            _scanProgress.value = null
             try {
-                val results = MasqueEndpointScanner.scan(_settings.value.protocolVersion)
+                val currentSettings = _settings.value
+                val results = MasqueEndpointScanner.scan(
+                    protocolVersion = currentSettings.protocolVersion,
+                    scanMode = ScanMode.parse(currentSettings.scanMode),
+                    ipScan = IpScan.parse(currentSettings.scanIpVersion),
+                    sni = currentSettings.masqueSni,
+                    team = currentSettings.zeroTrustScan,
+                    account = storage.loadAccount(),
+                    onProgress = { progress -> _scanProgress.value = progress }
+                )
                 if (results.isEmpty()) {
-                    _scanError.value = "No reachable MASQUE endpoints found. Check network connectivity."
+                    _scanError.value = "No verified MASQUE endpoints found. Check network connectivity or scan mode."
                 } else {
                     _scannedEndpoints.value = results
                     storage.saveEndpoints(results)
@@ -208,7 +224,8 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectEndpoint(endpoint: ScannedEndpoint) {
-        val formatted = "${endpoint.ipAddress}:${endpoint.port}"
+        val formatted = AetherEndpoint.of(endpoint.ipAddress, endpoint.port.toString())?.toString()
+            ?: endpoint.formattedEndpoint()
         _currentKey.value = _currentKey.value.copy(endpoint = formatted)
         storage.loadAccount()?.let { acct ->
             storage.saveAccount(acct.copy(endpoint = formatted))

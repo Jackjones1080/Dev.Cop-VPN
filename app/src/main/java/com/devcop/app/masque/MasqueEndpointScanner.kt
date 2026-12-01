@@ -1,194 +1,375 @@
+/*
+ * Real Cloudflare WARP MASQUE Endpoint Scanner aligned with PattNG & Aether
+ * (CluvexStudio, GNU AGPL-3.0, commit d58f9d568083129ce2c767c85054021eb3ee6a38).
+ *
+ * Verifies candidates end-to-end with TLS/QUIC handshake, SNI, SPKI pinning,
+ * RFC 9484 CONNECT cf-connect-ip (:status == 200), UDP DNS data-plane replies,
+ * and Ironclad HTTP/1.1 204 verification.
+ */
 package com.devcop.app.masque
 
+import com.devcop.app.data.MasqueAccount
 import com.devcop.app.data.ScannedEndpoint
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
-import tech.kwik.core.QuicClientConnection
-import tech.kwik.core.log.NullLogger
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import java.net.DatagramSocket
+import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.Socket
-import java.security.SecureRandom
-import java.time.Duration
-import javax.net.ssl.SNIHostName
-import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLSocket
+import java.security.KeyPair
+import java.security.PrivateKey
+import java.security.PublicKey
+import java.security.cert.X509Certificate
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
-import kotlin.random.Random
 
-/**
- * Real Cloudflare WARP MASQUE Endpoint Scanner inspired by warpscout.
- * Probes Cloudflare MASQUE anycast & /24 IPv4 pools over HTTP/3 (QUIC) and HTTP/2 (TLS+ALPN)
- * and measures real handshake RTT and failure rate.
- */
 object MasqueEndpointScanner {
 
-    private val MASQUE_PORTS = listOf(443, 8443, 4443, 8095, 500, 1701, 4500)
+    data class ScanProgress(
+        val probed: Int,
+        val total: Int,
+        val found: Int,
+        val bestPingMs: Int?
+    )
 
-    // Primary Cloudflare MASQUE HTTP/3 & HTTP/2 edge IPs (from warpscout/masque.go)
-    private val H3_ANYCAST_IPS = listOf("162.159.198.1", "162.159.198.2")
+    suspend fun hostHasIpv6(): Boolean = withContext(Dispatchers.IO) {
+        var sock: DatagramSocket? = null
+        try {
+            sock = DatagramSocket(InetSocketAddress(InetAddress.getByName("::"), 0))
+            sock.connect(InetAddress.getByName("2606:4700:d0::a29f:c001"), 443)
+            true
+        } catch (_: Throwable) {
+            false
+        } finally {
+            runCatching { sock?.close() }
+        }
+    }
 
-    private fun buildCandidatePool(protocolVersion: String): List<Pair<String, Int>> {
-        val candidates = LinkedHashSet<Pair<String, Int>>()
-        val rng = Random(System.currentTimeMillis())
+    suspend fun huntBestGateway(
+        protocolVersion: String = "HTTP/3 & HTTP/2",
+        scanMode: ScanMode = ScanMode.BALANCED,
+        ipScan: IpScan = IpScan.V4,
+        sni: String = MasqueTlsConfig.DEFAULT_MASQUE_SNI,
+        team: Boolean = false,
+        dataCheck: Boolean = true,
+        account: MasqueAccount? = null,
+        avoidIps: Set<String> = emptySet(),
+        onProgress: ((ScanProgress) -> Unit)? = null
+    ): ScannedEndpoint? = scan(
+        protocolVersion = protocolVersion,
+        scanMode = scanMode,
+        ipScan = ipScan,
+        sni = sni,
+        team = team,
+        dataCheck = dataCheck,
+        account = account,
+        avoidIps = avoidIps,
+        onProgress = onProgress
+    ).firstOrNull()
 
-        if (protocolVersion != "HTTP/2 MASQUE") {
-            // Prioritize HTTP/3 MASQUE IPs across Cloudflare ports
-            for (ip in H3_ANYCAST_IPS) {
-                for (port in MASQUE_PORTS) {
-                    candidates.add(ip to port)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    suspend fun scan(
+        protocolVersion: String,
+        scanMode: ScanMode = ScanMode.BALANCED,
+        ipScan: IpScan = IpScan.V4,
+        sni: String = MasqueTlsConfig.DEFAULT_MASQUE_SNI,
+        team: Boolean = false,
+        dataCheck: Boolean = true,
+        account: MasqueAccount? = null,
+        avoidIps: Set<String> = emptySet(),
+        onProgress: ((ScanProgress) -> Unit)? = null
+    ): List<ScannedEndpoint> = withContext(Dispatchers.IO) {
+        val resolvedSni = MasqueTlsConfig.masqueSniOrDefault(sni)
+        val strategy = scanMode.strategy()
+        val ironclad = scanMode == ScanMode.IRONCLAD
+
+        var effectiveIpScan = ipScan
+        if (ipScan.wantV6 && !hostHasIpv6()) {
+            if (ipScan.wantV4) {
+                effectiveIpScan = IpScan.V4
+            } else {
+                throw IllegalStateException("Host has no IPv6 route; IPv6 scan requires native IPv6 connectivity")
+            }
+        }
+
+        val candidates = AetherGatewayPool.leaveOut(
+            AetherGatewayPool.buildCandidates(
+                strategy = strategy,
+                ports = AetherGatewayPool.MASQUE_PORTS,
+                ipScan = effectiveIpScan,
+                team = team
+            ),
+            avoidIps
+        )
+        if (candidates.isEmpty()) return@withContext emptyList()
+
+        val identity = resolveProbeIdentity(account)
+        val localIpv4Bytes = MasqueDataPlaneProbe.parseIpv4Bytes(account?.ipv4)
+
+        val candidateQueue = Channel<Pair<String, Int>>(capacity = Channel.UNLIMITED)
+        for (c in candidates) candidateQueue.trySend(c)
+        candidateQueue.close()
+
+        val resultChannel = Channel<ScannedEndpoint?>(capacity = Channel.UNLIMITED)
+        val workerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val probedCount = AtomicInteger(0)
+
+        repeat(strategy.concurrency.coerceAtMost(candidates.size)) {
+            workerScope.launch {
+                for ((ip, port) in candidateQueue) {
+                    if (!isActive) break
+                    val verified = verifyCandidate(
+                        ip = ip,
+                        port = port,
+                        protocolVersion = protocolVersion,
+                        sni = resolvedSni,
+                        clientCert = identity.certificate,
+                        privateKey = identity.privateKey,
+                        peerPublicKey = identity.peerPublicKey,
+                        localIpv4Bytes = localIpv4Bytes,
+                        dataCheck = dataCheck,
+                        ironclad = ironclad,
+                        timeoutMs = strategy.perProbeTimeoutMs
+                    )
+                    resultChannel.trySend(verified)
                 }
             }
         }
 
-        if (protocolVersion != "HTTP/3 MASQUE") {
-            // HTTP/2 pools: 162.159.198.0/24 & 162.159.199.0/24
-            candidates.add("162.159.198.1" to 443)
-            candidates.add("162.159.198.2" to 443)
-            candidates.add("162.159.199.1" to 443)
-            candidates.add("162.159.199.2" to 443)
-            val sampledOctets = (1..10).map { rng.nextInt(3, 254) }.distinct()
-            for (oct in sampledOctets) {
-                val subnet = if (oct % 2 == 0) "162.159.198" else "162.159.199"
-                val port = MASQUE_PORTS[oct % 4] // 443, 8443, 4443, 8095
-                candidates.add("$subnet.$oct" to port)
+        val discovered = mutableListOf<ScannedEndpoint>()
+        val startMs = System.currentTimeMillis()
+        val overallDeadlineMs = startMs + strategy.overallDeadlineMs
+        var quietUntilMs: Long? = null
+        var receivedCount = 0
+
+        try {
+            while (receivedCount < candidates.size) {
+                val now = System.currentTimeMillis()
+                val effectiveDeadline = minOf(overallDeadlineMs, quietUntilMs ?: Long.MAX_VALUE)
+                val remaining = (effectiveDeadline - now).coerceAtLeast(0L)
+                if (remaining == 0L) break
+
+                val item: Pair<Boolean, ScannedEndpoint?> = select {
+                    resultChannel.onReceiveCatching { res ->
+                        if (res.isSuccess) (true to res.getOrNull()) else (false to null)
+                    }
+                    onTimeout(remaining) {
+                        false to null
+                    }
+                }
+
+                if (!item.first) break
+                receivedCount++
+                val doneSoFar = probedCount.incrementAndGet()
+                val ep = item.second
+                if (ep != null) {
+                    discovered.add(ep)
+                    val bestNow = discovered.minOfOrNull { it.pingMs }
+                    onProgress?.invoke(ScanProgress(doneSoFar, candidates.size, discovered.size, bestNow))
+
+                    if (strategy.earlyExitFirst) {
+                        break
+                    }
+                    if (strategy.targetSuccesses > 0 &&
+                        discovered.size >= strategy.targetSuccesses &&
+                        quietUntilMs == null
+                    ) {
+                        if (strategy.quietAfterFirstMs > 0L) {
+                            quietUntilMs = System.currentTimeMillis() + strategy.quietAfterFirstMs
+                        } else {
+                            break
+                        }
+                    }
+                } else if (doneSoFar % 8 == 0 || doneSoFar == candidates.size) {
+                    onProgress?.invoke(
+                        ScanProgress(
+                            doneSoFar,
+                            candidates.size,
+                            discovered.size,
+                            discovered.minOfOrNull { it.pingMs }
+                        )
+                    )
+                }
             }
+        } finally {
+            workerScope.cancel()
+            resultChannel.close()
         }
 
-        return candidates.toList().take(24)
+        if (discovered.isEmpty()) return@withContext emptyList()
+        val sorted = discovered.sortedWith(compareBy<ScannedEndpoint> { it.pingMs }.thenBy { it.packetLoss })
+        val bestPing = sorted.first().pingMs
+        sorted.mapIndexed { index, ep ->
+            ep.copy(isOptimal = index == 0 || (index < 3 && ep.packetLoss == 0.0 && ep.pingMs <= bestPing + 25))
+        }
     }
 
-    suspend fun scan(protocolVersion: String): List<ScannedEndpoint> = withContext(Dispatchers.IO) {
-        val candidates = buildCandidatePool(protocolVersion)
-        val semaphore = Semaphore(6)
-        val preferQuic = protocolVersion == "HTTP/3 MASQUE"
+    private data class ProbeIdentity(
+        val certificate: X509Certificate,
+        val privateKey: PrivateKey,
+        val peerPublicKey: PublicKey?
+    )
 
-        val results = coroutineScope {
-            candidates.map { (ip, port) ->
-                async {
-                    semaphore.withPermit {
-                        if (preferQuic || (protocolVersion == "HTTP/3 & HTTP/2" && ip in H3_ANYCAST_IPS && port in listOf(443, 8443, 4443, 500))) {
-                            probeQuicEndpoint(ip, port) ?: probeTlsH2Endpoint(ip, port)
-                        } else {
-                            probeTlsH2Endpoint(ip, port)
+    private fun resolveProbeIdentity(account: MasqueAccount?): ProbeIdentity {
+        if (account != null &&
+            account.privateKeyPkcs8Base64.isNotBlank() &&
+            account.publicKeySpkiBase64.isNotBlank()
+        ) {
+            val loaded = runCatching {
+                val priv = DerCertGenerator.decodePrivateKey(account.privateKeyPkcs8Base64)
+                val pub = DerCertGenerator.decodePublicKey(account.publicKeySpkiBase64)
+                val cert = DerCertGenerator.generateSelfSignedX509(KeyPair(pub, priv))
+                val peerPub = runCatching {
+                    account.peerPublicKeyPem.takeIf { it.isNotBlank() }?.let(DerCertGenerator::parsePemPublicKey)
+                }.getOrNull()
+                ProbeIdentity(cert, priv, peerPub)
+            }.getOrNull()
+            if (loaded != null) return loaded
+        }
+
+        val kp = DerCertGenerator.generateEcP256KeyPair()
+        val cert = DerCertGenerator.generateSelfSignedX509(kp)
+        return ProbeIdentity(cert, kp.private, null)
+    }
+
+    private suspend fun verifyCandidate(
+        ip: String,
+        port: Int,
+        protocolVersion: String,
+        sni: String,
+        clientCert: X509Certificate,
+        privateKey: PrivateKey,
+        peerPublicKey: PublicKey?,
+        localIpv4Bytes: ByteArray,
+        dataCheck: Boolean,
+        ironclad: Boolean,
+        timeoutMs: Long
+    ): ScannedEndpoint? {
+        return when (protocolVersion) {
+            "HTTP/2 MASQUE" -> verifyOverProtocol(
+                ip, port, useHttp3 = false, sni, clientCert, privateKey, peerPublicKey,
+                localIpv4Bytes, dataCheck, ironclad, timeoutMs
+            )
+            "HTTP/3 MASQUE" -> verifyOverProtocol(
+                ip, port, useHttp3 = true, sni, clientCert, privateKey, peerPublicKey,
+                localIpv4Bytes, dataCheck, ironclad, timeoutMs
+            )
+            else -> verifyOverProtocol(
+                ip, port, useHttp3 = true, sni, clientCert, privateKey, peerPublicKey,
+                localIpv4Bytes, dataCheck, ironclad, timeoutMs
+            ) ?: verifyOverProtocol(
+                ip, port, useHttp3 = false, sni, clientCert, privateKey, peerPublicKey,
+                localIpv4Bytes, dataCheck, ironclad, timeoutMs
+            )
+        }
+    }
+
+    private suspend fun verifyOverProtocol(
+        ip: String,
+        port: Int,
+        useHttp3: Boolean,
+        sni: String,
+        clientCert: X509Certificate,
+        privateKey: PrivateKey,
+        peerPublicKey: PublicKey?,
+        localIpv4Bytes: ByteArray,
+        dataCheck: Boolean,
+        ironclad: Boolean,
+        timeoutMs: Long
+    ): ScannedEndpoint? {
+        val packetChannel = Channel<ByteArray>(capacity = 32)
+        val tunnel: MasqueTunnel = if (useHttp3) {
+            MasqueHttp3Tunnel(
+                endpointIp = ip,
+                endpointPort = port,
+                clientCertificate = clientCert,
+                clientPrivateKey = privateKey,
+                peerPublicKey = peerPublicKey,
+                sni = sni,
+                connectTimeoutMs = timeoutMs,
+                protectDatagramSocket = { true }
+            )
+        } else {
+            MasqueHttp2Tunnel(
+                endpointIp = ip,
+                endpointPort = port,
+                clientCertificate = clientCert,
+                clientPrivateKey = privateKey,
+                peerPublicKey = peerPublicKey,
+                sni = sni,
+                connectTimeoutMs = timeoutMs,
+                protectSocket = { true }
+            )
+        }
+
+        val startNs = System.nanoTime()
+        return try {
+            withTimeout(timeoutMs) {
+                tunnel.connect(
+                    onPacketReceived = { pkt -> packetChannel.trySend(pkt) },
+                    onDisconnected = { packetChannel.close() }
+                )
+
+                if (ironclad) {
+                    MasqueDataPlaneProbe.runIroncladHttp204Probe(
+                        localIpv4 = localIpv4Bytes,
+                        sendPacket = { pkt -> tunnel.sendPacket(pkt, pkt.size) },
+                        incomingPackets = packetChannel,
+                        timeoutMs = minOf(timeoutMs, MasqueDataPlaneProbe.IRONCLAD_TCPING_TIMEOUT_MS)
+                    )
+                } else if (dataCheck) {
+                    val probePacket = MasqueDataPlaneProbe.buildDnsProbePacket(localIpv4Bytes)
+                    tunnel.sendPacket(probePacket, probePacket.size)
+                    var successes = 0
+                    var lastSendMs = System.currentTimeMillis()
+                    while (successes < MasqueDataPlaneProbe.DATA_PROBE_REQUIRED_SUCCESSES) {
+                        val waitSlice = (MasqueDataPlaneProbe.DATA_PROBE_RESEND_MS -
+                            (System.currentTimeMillis() - lastSendMs)).coerceIn(50L, 250L)
+                        val received = withTimeoutOrNull(waitSlice) { packetChannel.receive() }
+                        if (received != null && HpackSupport.looksLikeIpPacket(received)) {
+                            successes++
+                            if (successes >= MasqueDataPlaneProbe.DATA_PROBE_REQUIRED_SUCCESSES) break
+                            tunnel.sendPacket(probePacket, probePacket.size)
+                            lastSendMs = System.currentTimeMillis()
+                        } else if (System.currentTimeMillis() - lastSendMs >= MasqueDataPlaneProbe.DATA_PROBE_RESEND_MS) {
+                            tunnel.sendPacket(probePacket, probePacket.size)
+                            lastSendMs = System.currentTimeMillis()
                         }
                     }
                 }
-            }.awaitAll().filterNotNull()
-        }
-
-        val sorted = results.sortedWith(compareBy<ScannedEndpoint> { it.packetLoss }.thenBy { it.pingMs })
-        val bestPing = sorted.firstOrNull()?.pingMs ?: 0
-        sorted.mapIndexed { index, ep ->
-            ep.copy(isOptimal = index < 3 && ep.packetLoss == 0.0 && ep.pingMs <= bestPing + 40)
-        }
-    }
-
-    private fun probeQuicEndpoint(ip: String, port: Int): ScannedEndpoint? {
-        val rtts = mutableListOf<Int>()
-        var failures = 0
-        val attempts = 2
-
-        for (i in 0 until attempts) {
-            var conn: QuicClientConnection? = null
-            try {
-                val startNs = System.nanoTime()
-                conn = QuicClientConnection.newBuilder()
-                    .host(MasqueHttp2Tunnel.MASQUE_SNI)
-                    .proxy(ip)
-                    .port(port)
-                    .applicationProtocol("h3")
-                    .connectionIdLength(20)
-                    .connectTimeout(Duration.ofMillis(2200))
-                    .customTrustManager(DerCertGenerator.createPinningTrustManager(null))
-                    .noServerHostnameVerification()
-                    .logger(NullLogger())
-                    .build()
-                conn.connect()
-                val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
-                val quicRtt = conn.stats.latestRtt().takeIf { it > 0 } ?: elapsedMs
-                rtts.add(quicRtt)
-            } catch (_: Throwable) {
-                failures++
-            } finally {
-                runCatching { conn?.close() }
             }
+
+            val totalMs = ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
+            val measuredPing = tunnel.measurePingMs()?.takeIf { it > 0 } ?: totalMs
+            val estimatedMbps = (((1200.0 / measuredPing.coerceAtLeast(15)) * if (useHttp3) 4.0 else 3.5) * 10).roundToInt() / 10.0
+
+            ScannedEndpoint(
+                ipAddress = AetherEndpoint.of(ip, port.toString())?.host ?: ip,
+                port = port,
+                pingMs = measuredPing,
+                packetLoss = 0.0,
+                speedMbps = estimatedMbps.coerceIn(5.0, 250.0),
+                isOptimal = false,
+                protocol = if (useHttp3) "HTTP/3" else "HTTP/2"
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { packetChannel.close() }
+            runCatching { tunnel.close() }
         }
-
-        if (rtts.isEmpty()) return null
-        val avgPing = rtts.average().roundToInt()
-        val lossPct = ((failures.toDouble() / attempts) * 100.0 * 10).roundToInt() / 10.0
-        val estimatedMbps = (((1200.0 / avgPing.coerceAtLeast(15)) * 4.0) * 10).roundToInt() / 10.0
-
-        return ScannedEndpoint(
-            ipAddress = ip,
-            port = port,
-            pingMs = avgPing,
-            packetLoss = lossPct,
-            speedMbps = estimatedMbps.coerceIn(5.0, 250.0),
-            isOptimal = false,
-            protocol = "HTTP/3"
-        )
-    }
-
-    private fun probeTlsH2Endpoint(ip: String, port: Int): ScannedEndpoint? {
-        val rtts = mutableListOf<Int>()
-        var failures = 0
-        val attempts = 2
-
-        val sslCtx = SSLContext.getInstance("TLS").apply {
-            init(null, arrayOf(DerCertGenerator.createPinningTrustManager(null)), SecureRandom())
-        }
-
-        for (i in 0 until attempts) {
-            var raw: Socket? = null
-            var tls: SSLSocket? = null
-            try {
-                val startNs = System.nanoTime()
-                raw = Socket()
-                raw.soTimeout = 2200
-                raw.connect(InetSocketAddress(ip, port), 2000)
-                val connectDoneNs = System.nanoTime()
-
-                tls = sslCtx.socketFactory.createSocket(
-                    raw,
-                    MasqueHttp2Tunnel.MASQUE_SNI,
-                    port,
-                    true
-                ) as SSLSocket
-                tls.sslParameters = tls.sslParameters.apply {
-                    serverNames = listOf(SNIHostName(MasqueHttp2Tunnel.MASQUE_SNI))
-                    applicationProtocols = arrayOf("h2")
-                }
-                tls.startHandshake()
-
-                val tcpRttMs = ((connectDoneNs - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
-                rtts.add(tcpRttMs)
-            } catch (_: Throwable) {
-                failures++
-            } finally {
-                runCatching { tls?.close() }
-                runCatching { raw?.close() }
-            }
-        }
-
-        if (rtts.isEmpty()) return null
-        val avgPing = rtts.average().roundToInt()
-        val lossPct = ((failures.toDouble() / attempts) * 100.0 * 10).roundToInt() / 10.0
-        val estimatedMbps = (((1200.0 / avgPing.coerceAtLeast(15)) * 3.5) * 10).roundToInt() / 10.0
-
-        return ScannedEndpoint(
-            ipAddress = ip,
-            port = port,
-            pingMs = avgPing,
-            packetLoss = lossPct,
-            speedMbps = estimatedMbps.coerceIn(5.0, 220.0),
-            isOptimal = false,
-            protocol = "HTTP/2"
-        )
     }
 }

@@ -159,8 +159,14 @@ object DerCertGenerator {
         }
     }
 
+    fun sha256Spki(certificate: X509Certificate): ByteArray =
+        java.security.MessageDigest.getInstance("SHA-256").digest(certificate.publicKey.encoded)
+
     @SuppressLint("CustomX509TrustManager")
-    fun createPinningTrustManager(expectedPeerPublicKey: PublicKey?): X509TrustManager {
+    fun createPinningTrustManager(
+        expectedPeerPublicKey: PublicKey?,
+        expectedSni: String = MasqueTlsConfig.DEFAULT_MASQUE_SNI
+    ): X509TrustManager {
         val systemTrustManager = runCatching {
             val tmf = javax.net.ssl.TrustManagerFactory.getInstance(
                 javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm()
@@ -168,6 +174,8 @@ object DerCertGenerator {
             tmf.init(null as java.security.KeyStore?)
             tmf.trustManagers.filterIsInstance<X509TrustManager>().firstOrNull()
         }.getOrNull()
+
+        val resolvedSni = MasqueTlsConfig.masqueSniOrDefault(expectedSni)
 
         return object : X509TrustManager {
             @SuppressLint("TrustAllX509TrustManager")
@@ -187,7 +195,16 @@ object DerCertGenerator {
                     }
                 }
 
-                // 2. Otherwise require valid system CA chain AND Cloudflare MASQUE SAN
+                // 2. Accept any cert matching Aether's pinned Cloudflare MASQUE SPKI SHA-256 hashes
+                val matchesSpkiPin = chain.any { cert ->
+                    val spkiHash = sha256Spki(cert)
+                    MasqueTlsConfig.MASQUE_SPKI_PINS_SHA256.any { pin -> pin.contentEquals(spkiHash) }
+                }
+                if (matchesSpkiPin) {
+                    return
+                }
+
+                // 3. Otherwise require valid system CA chain AND recognized Cloudflare / active SNI SAN
                 if (systemTrustManager == null) {
                     throw CertificateException("Server certificate public key does not match pinned MASQUE peer key")
                 }
@@ -204,16 +221,18 @@ object DerCertGenerator {
                     }
                     .orEmpty()
 
-                val isCloudflareMasqueSan = dnsNames.any { name ->
-                    name == "consumer-masque.cloudflareclient.com" ||
-                        name == "masque.cloudflareclient.com" ||
-                        name == "*.cloudflareclient.com" ||
-                        name == "cloudflareclient.com"
+                val isAllowedSan = dnsNames.any { san ->
+                    matchesDnsSan(san, resolvedSni) ||
+                        matchesDnsSan(san, "www.cloudflare.com") ||
+                        matchesDnsSan(san, "cloudflare.com") ||
+                        matchesDnsSan(san, "consumer-masque.cloudflareclient.com") ||
+                        matchesDnsSan(san, "masque.cloudflareclient.com") ||
+                        matchesDnsSan(san, "cloudflareaccess.com")
                 }
 
-                if (!isCloudflareMasqueSan) {
+                if (!isAllowedSan) {
                     throw CertificateException(
-                        "Server certificate SAN $dnsNames is not a recognized Cloudflare MASQUE domain"
+                        "Server certificate SAN $dnsNames is not valid for $resolvedSni or Cloudflare MASQUE"
                     )
                 }
             }
@@ -221,6 +240,20 @@ object DerCertGenerator {
             override fun getAcceptedIssuers(): Array<X509Certificate> =
                 systemTrustManager?.acceptedIssuers ?: emptyArray()
         }
+    }
+
+    private fun matchesDnsSan(pattern: String, hostname: String): Boolean {
+        val p = pattern.lowercase(Locale.US)
+        val h = hostname.lowercase(Locale.US)
+        if (p == h) return true
+        if (p.startsWith("*.")) {
+            val suffix = p.removePrefix("*") // ".domain.tld"
+            if (h.endsWith(suffix) && h.length > suffix.length) {
+                val prefix = h.removeSuffix(suffix)
+                return '.' !in prefix
+            }
+        }
+        return false
     }
 
     private fun derTag(tag: Int, content: ByteArray): ByteArray {

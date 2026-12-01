@@ -23,6 +23,7 @@ import javax.net.ssl.HttpsURLConnection
 object MasqueRegistrar {
 
     private const val REG_URL = "https://api.devices.cloudflare.com/v0a4471/reg"
+    private const val REG_FALLBACK_URL = "https://api.cloudflareclient.com/v0a4471/reg"
     private const val USER_AGENT = "WARP for Android"
     private const val CLIENT_VERSION = "a-6.35-4471"
 
@@ -110,12 +111,22 @@ object MasqueRegistrar {
                     )
                 )
 
-                val postRespText = executeRequest(
-                    url = REG_URL,
-                    method = "POST",
-                    body = postPayload,
-                    bearerToken = null
-                )
+                val (activeBaseUrl, postRespText) = runCatching {
+                    REG_URL to executeRequest(
+                        url = REG_URL,
+                        method = "POST",
+                        body = postPayload,
+                        bearerToken = null
+                    )
+                }.getOrElse {
+                    REG_FALLBACK_URL to executeRequest(
+                        url = REG_FALLBACK_URL,
+                        method = "POST",
+                        body = postPayload,
+                        bearerToken = null
+                    )
+                }
+
                 val postResp = json.decodeFromString<RegResponse>(postRespText)
                 require(postResp.id.isNotBlank() && postResp.token.isNotBlank()) {
                     "Cloudflare registration returned empty device id or token"
@@ -128,7 +139,7 @@ object MasqueRegistrar {
 
                 val patchPayload = json.encodeToString(RegPatchBody(key = pubSpkiBase64))
                 val patchRespText = executeRequest(
-                    url = "$REG_URL/${postResp.id}",
+                    url = "$activeBaseUrl/${postResp.id}",
                     method = "PATCH",
                     body = patchPayload,
                     bearerToken = postResp.token
@@ -137,8 +148,11 @@ object MasqueRegistrar {
                 val firstPeer = patchResp.config?.peers?.firstOrNull()
                 val peerPem = firstPeer?.publicKey.orEmpty()
                 val apiV4Host = firstPeer?.endpoint?.v4?.substringBefore(':').orEmpty()
+                val apiV6Host = firstPeer?.endpoint?.v6?.substringBeforeLast(':')?.removeSurrounding("[", "]").orEmpty()
                 val apiPort = firstPeer?.endpoint?.ports?.firstOrNull() ?: 443
-                val apiEndpoint = if (apiV4Host.isNotBlank()) "$apiV4Host:$apiPort" else "162.159.198.2:443"
+                val apiEndpoint = AetherEndpoint.of(apiV4Host, apiPort.toString())?.toString()
+                    ?: AetherEndpoint.of(apiV6Host, apiPort.toString())?.toString()
+                    ?: "162.159.198.2:443"
 
                 val rawV4 = patchResp.config?.iface?.addresses?.v4.orEmpty()
                 val rawV6 = patchResp.config?.iface?.addresses?.v6.orEmpty()
@@ -160,7 +174,7 @@ object MasqueRegistrar {
                     peerPublicKeyPem = peerPem,
                     ipv4 = cleanV4,
                     ipv6 = cleanV6,
-                    endpoint = defaultEndpoint?.takeIf { it.isNotBlank() } ?: apiEndpoint,
+                    endpoint = defaultEndpoint?.let { AetherEndpoint.parse(it)?.toString() } ?: apiEndpoint,
                     createdAt = dateLabel
                 )
             }

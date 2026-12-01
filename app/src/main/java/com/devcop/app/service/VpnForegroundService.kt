@@ -17,10 +17,12 @@ import com.devcop.app.R
 import com.devcop.app.data.MasqueAccount
 import com.devcop.app.data.MasqueStorage
 import com.devcop.app.data.VpnSettings
+import com.devcop.app.masque.AetherEndpoint
 import com.devcop.app.masque.DerCertGenerator
 import com.devcop.app.masque.MasqueHttp2Tunnel
 import com.devcop.app.masque.MasqueHttp3Tunnel
 import com.devcop.app.masque.MasqueRegistrar
+import com.devcop.app.masque.MasqueTlsConfig
 import com.devcop.app.masque.MasqueTunnel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -86,7 +88,7 @@ class VpnForegroundService : VpnService() {
                 val protocol = protocolOverride ?: settings.protocolVersion
 
                 var account = storage.loadAccount()
-                val scannedBest = storage.loadEndpoints().firstOrNull()?.let { "${it.ipAddress}:${it.port}" }
+                val scannedBest = storage.loadEndpoints().firstOrNull()?.formattedEndpoint()
                 val explicitEndpoint = endpointOverride ?: scannedBest
 
                 VpnStateHolder.setConnecting(
@@ -103,7 +105,10 @@ class VpnForegroundService : VpnService() {
                 }
 
                 val targetEndpoint = explicitEndpoint ?: account.endpoint.ifBlank { DEFAULT_ENDPOINT }
-                val (endpointIp, endpointPort) = parseEndpoint(targetEndpoint)
+                val parsedEndpoint = parseEndpoint(targetEndpoint)
+                val endpointIp = parsedEndpoint.host
+                val endpointPort = parsedEndpoint.port
+                val resolvedSni = MasqueTlsConfig.masqueSniOrDefault(settings.masqueSni)
                 val privateKey = DerCertGenerator.decodePrivateKey(account.privateKeyPkcs8Base64)
                 val publicKey = DerCertGenerator.decodePublicKey(account.publicKeySpkiBase64)
                 val keyPair = KeyPair(publicKey, privateKey)
@@ -143,6 +148,7 @@ class VpnForegroundService : VpnService() {
                     protocol = protocol,
                     endpointIp = endpointIp,
                     endpointPort = endpointPort,
+                    sni = resolvedSni,
                     clientCert = clientCert,
                     privateKey = privateKey,
                     peerPubKey = peerPubKey,
@@ -156,15 +162,16 @@ class VpnForegroundService : VpnService() {
                 tunInterface = pfd
                 tunOutRef.set(FileOutputStream(pfd.fileDescriptor))
 
+                val formattedEndpoint = parsedEndpoint.toString()
                 val initialPing = tunnel.measurePingMs() ?: 0
                 VpnStateHolder.setConnected(
                     protocol = tunnel.protocolName,
-                    endpoint = "$endpointIp:$endpointPort",
+                    endpoint = formattedEndpoint,
                     initialPingMs = initialPing
                 )
                 updateNotification(
                     title = getString(R.string.app_name),
-                    content = "${tunnel.protocolName} • $endpointIp:$endpointPort"
+                    content = "${tunnel.protocolName} • $formattedEndpoint"
                 )
 
                 // Start TUN -> Tunnel packet pump
@@ -194,6 +201,7 @@ class VpnForegroundService : VpnService() {
         protocol: String,
         endpointIp: String,
         endpointPort: Int,
+        sni: String,
         clientCert: java.security.cert.X509Certificate,
         privateKey: java.security.PrivateKey,
         peerPubKey: java.security.PublicKey?,
@@ -207,6 +215,7 @@ class VpnForegroundService : VpnService() {
                 clientCertificate = clientCert,
                 clientPrivateKey = privateKey,
                 peerPublicKey = peerPubKey,
+                sni = sni,
                 protectSocket = { sock -> protect(sock) }
             )
             h2.connect(onPacketReceived, onDisconnected)
@@ -220,6 +229,7 @@ class VpnForegroundService : VpnService() {
                 clientCertificate = clientCert,
                 clientPrivateKey = privateKey,
                 peerPublicKey = peerPubKey,
+                sni = sni,
                 protectDatagramSocket = { sock -> protect(sock) }
             )
             h3.connect(onPacketReceived, onDisconnected)
@@ -234,6 +244,7 @@ class VpnForegroundService : VpnService() {
                 clientCertificate = clientCert,
                 clientPrivateKey = privateKey,
                 peerPublicKey = peerPubKey,
+                sni = sni,
                 protectDatagramSocket = { sock -> protect(sock) }
             )
             h3.connect(onPacketReceived, onDisconnected)
@@ -246,6 +257,7 @@ class VpnForegroundService : VpnService() {
                 clientCertificate = clientCert,
                 clientPrivateKey = privateKey,
                 peerPublicKey = peerPubKey,
+                sni = sni,
                 protectSocket = { sock -> protect(sock) }
             )
             h2.connect(onPacketReceived, onDisconnected)
@@ -307,16 +319,10 @@ class VpnForegroundService : VpnService() {
         return (version == 4 && packet.size >= 20) || (version == 6 && packet.size >= 40)
     }
 
-    private fun parseEndpoint(endpoint: String): Pair<String, Int> {
-        val trimmed = endpoint.trim()
-        val lastColon = trimmed.lastIndexOf(':')
-        return if (lastColon > 0 && lastColon < trimmed.length - 1) {
-            val ip = trimmed.substring(0, lastColon).removePrefix("[").removeSuffix("]")
-            val port = trimmed.substring(lastColon + 1).toIntOrNull() ?: 443
-            ip to port
-        } else {
-            trimmed to 443
-        }
+    private fun parseEndpoint(endpoint: String): AetherEndpoint {
+        AetherEndpoint.parse(endpoint)?.let { return it }
+        AetherEndpoint.of(endpoint, "443")?.let { return it }
+        throw IllegalArgumentException("Invalid MASQUE endpoint '$endpoint': expected canonical IPv4:port or [IPv6]:port")
     }
 
     private fun disconnectAndStop(keepError: Boolean = false) {

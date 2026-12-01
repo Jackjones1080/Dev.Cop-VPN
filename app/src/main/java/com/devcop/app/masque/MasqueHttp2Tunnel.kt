@@ -17,7 +17,6 @@ import java.security.PublicKey
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.util.concurrent.atomic.AtomicBoolean
-import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import kotlin.concurrent.thread
@@ -32,6 +31,8 @@ class MasqueHttp2Tunnel(
     private val clientCertificate: X509Certificate,
     private val clientPrivateKey: PrivateKey,
     private val peerPublicKey: PublicKey?,
+    private val sni: String = MasqueTlsConfig.DEFAULT_MASQUE_SNI,
+    private val connectTimeoutMs: Long = 8_000L,
     private val protectSocket: (Socket) -> Boolean
 ) : MasqueTunnel {
 
@@ -56,33 +57,31 @@ class MasqueHttp2Tunnel(
         onDisconnected: (Throwable?) -> Unit
     ) {
         val connectReady = CompletableDeferred<Unit>()
+        val resolvedSni = MasqueTlsConfig.masqueSniOrDefault(sni)
 
         withContext(Dispatchers.IO) {
             val baseSocket = Socket()
             protectSocket(baseSocket)
             baseSocket.tcpNoDelay = true
-            baseSocket.soTimeout = 30_000
-            baseSocket.connect(InetSocketAddress(endpointIp, endpointPort), 8_000)
+            baseSocket.soTimeout = connectTimeoutMs.toInt().coerceAtLeast(3_000)
+            baseSocket.connect(InetSocketAddress(endpointIp, endpointPort), connectTimeoutMs.toInt().coerceAtLeast(2_000))
             rawSocket = baseSocket
 
             val sslCtx = SSLContext.getInstance("TLS")
             sslCtx.init(
                 arrayOf(DerCertGenerator.createClientKeyManager(clientCertificate, clientPrivateKey)),
-                arrayOf(DerCertGenerator.createPinningTrustManager(peerPublicKey)),
+                arrayOf(DerCertGenerator.createPinningTrustManager(peerPublicKey, resolvedSni)),
                 SecureRandom()
             )
 
             val tls = sslCtx.socketFactory.createSocket(
                 baseSocket,
-                MASQUE_SNI,
+                resolvedSni,
                 endpointPort,
                 true
             ) as SSLSocket
 
-            tls.sslParameters = tls.sslParameters.apply {
-                serverNames = listOf(SNIHostName(MASQUE_SNI))
-                applicationProtocols = arrayOf("h2")
-            }
+            MasqueTlsConfig.applyChromeH2TlsProfile(tls, resolvedSni, arrayOf("h2", "http/1.1"))
             tls.startHandshake()
             val negotiated = tls.applicationProtocol
             if (negotiated != null && negotiated.isNotEmpty() && negotiated != "h2") {
@@ -95,17 +94,17 @@ class MasqueHttp2Tunnel(
             output = out
             val input = DataInputStream(tls.inputStream)
 
-            // Send HTTP/2 client connection preface
+            // Send HTTP/2 client connection preface + Aether flow control settings
             synchronized(writeLock) {
                 out.write(H2_PREFACE)
-                // SETTINGS: ENABLE_PUSH=0, INITIAL_WINDOW_SIZE=4MB
                 val settingsPayload = byteArrayOf(
                     0x00, 0x02, 0x00, 0x00, 0x00, 0x00, // SETTINGS_ENABLE_PUSH = 0
-                    0x00, 0x04, 0x00, 0x40, 0x00, 0x00  // SETTINGS_INITIAL_WINDOW_SIZE = 4194304
+                    0x00, 0x04, 0x00, 0x80.toByte(), 0x00, 0x00, // SETTINGS_INITIAL_WINDOW_SIZE = 8MB
+                    0x00, 0x05, 0x00, 0x01, 0x00, 0x00  // SETTINGS_MAX_FRAME_SIZE = 65536
                 )
                 writeFrameLocked(out, FRAME_SETTINGS, 0, 0, settingsPayload)
-                // Connection-level WINDOW_UPDATE (+4MB)
-                writeWindowUpdateLocked(out, 0, 4 * 1024 * 1024)
+                // Connection-level WINDOW_UPDATE -> 16MB total window
+                writeWindowUpdateLocked(out, 0, (16 * 1024 * 1024) - 65_535)
                 // Stream 1: CONNECT cloudflareaccess.com:443 with cf-connect-ip headers
                 val headerBlock = encodeConnectHeaders()
                 writeFrameLocked(out, FRAME_HEADERS, FLAG_END_HEADERS, 1, headerBlock)
@@ -117,7 +116,7 @@ class MasqueHttp2Tunnel(
             }
         }
 
-        withTimeout(10_000L) {
+        withTimeout(connectTimeoutMs.coerceAtLeast(3_000L)) {
             connectReady.await()
         }
         // Clear read timeout once tunnel stream is established so idle periods don't time out
@@ -184,7 +183,7 @@ class MasqueHttp2Tunnel(
 
                     FRAME_HEADERS -> {
                         if (streamId == 1) {
-                            val status = extractStatusCode(payload)
+                            val status = HpackSupport.extractH2StatusCode(payload)
                             if (status in 200..299) {
                                 connectReady.complete(Unit)
                             } else {
@@ -213,14 +212,12 @@ class MasqueHttp2Tunnel(
                                 if (offset + totalCapsuleSize > capsuleLen) break
 
                                 if (cType.value == 0L && cLen.value > 0L) {
-                                    // RFC 9484 HTTP Datagram Capsule: verify context ID or emit raw packet
-                                    // Note: in HTTP/2 connect-ip-go, DATAGRAM capsule payload IS the raw IP packet directly
-                                    // (unlike HTTP/3 where QUIC datagram has context ID 0 prefix). Wait—check connect-ip-go!
-                                    // connect-ip-go client_h2.go: capsuleType=0, payload=ipPacket (NO extra contextId inside H2 capsule!)
                                     val pktLen = cLen.value.toInt()
-                                    val packet = ByteArray(pktLen)
-                                    System.arraycopy(capsuleBuf, offset + hdrSize, packet, 0, pktLen)
-                                    onPacketReceived(packet)
+                                    val rawPayload = ByteArray(pktLen)
+                                    System.arraycopy(capsuleBuf, offset + hdrSize, rawPayload, 0, pktLen)
+                                    HpackSupport.stripDatagramContext(rawPayload)?.let { packet ->
+                                        onPacketReceived(packet)
+                                    }
                                 }
                                 offset += totalCapsuleSize
                             }
@@ -398,81 +395,8 @@ class MasqueHttp2Tunnel(
         out.write(bytes)
     }
 
-    private fun extractStatusCode(block: ByteArray): Int {
-        if (block.isEmpty()) return 0
-        var i = 0
-        while (i < block.size) {
-            val b = block[i].toInt() and 0xFF
-            if ((b and 0x80) != 0) {
-                val idx = b and 0x7F
-                // RFC 7541 Static Table: 8=":status: 200", 9=":status: 204", 10=":status: 206"
-                when (idx) {
-                    8 -> return 200
-                    9 -> return 204
-                    10 -> return 206
-                    11 -> return 304
-                    12 -> return 400
-                    13 -> return 404
-                    14 -> return 500
-                }
-                i++
-            } else if ((b and 0xC0) == 0x40 || (b and 0xF0) == 0x00 || (b and 0xF0) == 0x10) {
-                val prefixBits = if ((b and 0xC0) == 0x40) 6 else 4
-                val mask = (1 shl prefixBits) - 1
-                val nameIdx = b and mask
-                i++
-                if (nameIdx == mask) {
-                    while (i < block.size && (block[i].toInt() and 0x80) != 0) i++
-                    i++
-                }
-                val name = if (nameIdx == 0) {
-                    val (s, next) = readHpackString(block, i) ?: return 0
-                    i = next
-                    s
-                } else if (nameIdx == 8) {
-                    ":status"
-                } else {
-                    ""
-                }
-                val (valStr, next) = readHpackString(block, i) ?: return 0
-                i = next
-                if (name == ":status") {
-                    return valStr.toIntOrNull() ?: 0
-                }
-            } else {
-                // Dynamic table size update (0x20)
-                i++
-            }
-        }
-        return 200
-    }
-
-    private fun readHpackString(buf: ByteArray, start: Int): Pair<String, Int>? {
-        if (start >= buf.size) return null
-        val first = buf[start].toInt() and 0xFF
-        val huffman = (first and 0x80) != 0
-        var len = first and 0x7F
-        var idx = start + 1
-        if (len == 127) {
-            var shift = 0
-            while (idx < buf.size) {
-                val b = buf[idx++].toInt() and 0xFF
-                len += (b and 0x7F) shl shift
-                if ((b and 0x80) == 0) break
-                shift += 7
-            }
-        }
-        if (idx + len > buf.size) return null
-        val str = if (huffman) {
-            "" // Status 200 is static index 8 (0x88) in nearly all H2 servers; non-huffman fallback
-        } else {
-            String(buf, idx, len, StandardCharsets.US_ASCII)
-        }
-        return str to (idx + len)
-    }
-
     companion object {
-        const val MASQUE_SNI = "consumer-masque.cloudflareclient.com"
+        const val MASQUE_SNI = MasqueTlsConfig.DEFAULT_MASQUE_SNI
         private val H2_PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".toByteArray(StandardCharsets.US_ASCII)
 
         private const val FRAME_DATA = 0x0
