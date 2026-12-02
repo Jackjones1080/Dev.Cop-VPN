@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version for pre-release and Git tag (e.g., 1.0.0 or 1.0.1-rc.1)'
+        description: 'Version for pre-release and Git tag (e.g., 1.0.1 or 1.0.2-rc.1)'
         required: true
-        default: '1.0.0'
+        default: '1.0.1'
       version_code:
-        description: 'Android integer versionCode'
-        required: false
-        default: '1'
+        description: 'Android integer versionCode; must be higher than every previously released APK'
+        required: true
+        default: '2'
 
 jobs:
   release:
@@ -48,24 +48,32 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Prepare signing keystore
+      - name: Prepare persistent release signing keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          if [ ! -f debug.keystore ]; then
-            if [ -f debug.keystore.base64 ]; then
-              base64 -d debug.keystore.base64 > debug.keystore
-            else
-              keytool -genkeypair -v -keystore debug.keystore \
-                -storepass android -alias androiddebugkey -keypass android \
-                -keyalg RSA -keysize 2048 -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
+          set -euo pipefail
+          for name in RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "Missing required repository secret: ${name}"
+              exit 1
             fi
-          fi
+          done
+          KEYSTORE_PATH="${RUNNER_TEMP}/devcop-release.keystore"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          keytool -list -keystore "$KEYSTORE_PATH" \
+            -storepass "$RELEASE_STORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" > /dev/null
 
       - name: Normalize version and tag
         env:
           RAW_INPUT_VER: ${{ github.event.inputs.version }}
           RAW_INPUT_CODE: ${{ github.event.inputs.version_code }}
         run: |
+          set -euo pipefail
           RAW_VER="$(printf '%s' "$RAW_INPUT_VER" | xargs)"
           CLEAN_VER="${RAW_VER#v}"
           if [ -z "$CLEAN_VER" ]; then
@@ -73,15 +81,25 @@ jobs:
             exit 1
           fi
           VER_CODE="$(printf '%s' "$RAW_INPUT_CODE" | xargs)"
-          if ! echo "$VER_CODE" | grep -Eq '^[0-9]+$'; then
-            VER_CODE="1"
+          if ! [[ "$VER_CODE" =~ ^[1-9][0-9]{0,9}$ ]] || [ "$VER_CODE" -gt 2100000000 ]; then
+            echo "version_code must be a positive integer no greater than 2100000000"
+            exit 1
           fi
           echo "CLEAN_VER=${CLEAN_VER}" >> "$GITHUB_ENV"
           echo "VER_CODE=${VER_CODE}" >> "$GITHUB_ENV"
           echo "TAG_NAME=v${CLEAN_VER}" >> "$GITHUB_ENV"
 
       - name: Run unit tests and build release APK
+        env:
+          ORG_GRADLE_PROJECT_releaseStoreFile: ${{ runner.temp }}/devcop-release.keystore
+          ORG_GRADLE_PROJECT_releaseStorePassword: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_releaseKeyAlias: ${{ secrets.RELEASE_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_releaseKeyPassword: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
+          if [ -z "$ORG_GRADLE_PROJECT_releaseKeyPassword" ]; then
+            echo "Missing required repository secret: RELEASE_KEY_PASSWORD"
+            exit 1
+          fi
           gradle :app:testDebugUnitTest assembleRelease --no-daemon \
             -PappVersionName="${{ env.CLEAN_VER }}" \
             -PappVersionCode="${{ env.VER_CODE }}"

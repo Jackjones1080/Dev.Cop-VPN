@@ -1,0 +1,9 @@
+# Generated Gradle caches and build outputs.
+.gradle/
+**/build/
+
+# Android signing credentials — never commit private keys or keystores.
+*.jks
+*.keystore
+*.p12
+*.pfx
