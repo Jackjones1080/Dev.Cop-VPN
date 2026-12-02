@@ -31,10 +31,12 @@ object VpnStateHolder {
 
     private val rxCounter = AtomicLong(0L)
     private val txCounter = AtomicLong(0L)
+    private val lastUpdateMs = AtomicLong(0L)
 
     fun setConnecting(endpoint: String, protocol: String) {
         rxCounter.set(0L)
         txCounter.set(0L)
+        lastUpdateMs.set(0L)
         _runtime.value = VpnRuntimeState(
             state = VpnConnectionState.CONNECTING,
             activeEndpoint = endpoint,
@@ -43,11 +45,14 @@ object VpnStateHolder {
     }
 
     fun setConnected(protocol: String, endpoint: String, initialPingMs: Int = 0) {
+        rxCounter.set(0L)
+        txCounter.set(0L)
+        lastUpdateMs.set(System.currentTimeMillis())
         _runtime.value = VpnRuntimeState(
             state = VpnConnectionState.CONNECTED,
             connectedSinceMs = System.currentTimeMillis(),
-            rxBytes = rxCounter.get(),
-            txBytes = txCounter.get(),
+            rxBytes = 0L,
+            txBytes = 0L,
             pingMs = initialPingMs,
             activeProtocol = protocol,
             activeEndpoint = endpoint
@@ -64,17 +69,24 @@ object VpnStateHolder {
     fun setDisconnected() {
         rxCounter.set(0L)
         txCounter.set(0L)
+        lastUpdateMs.set(0L)
         _runtime.value = VpnRuntimeState(state = VpnConnectionState.DISCONNECTED)
     }
 
     fun addRxBytes(bytes: Long) {
-        val total = rxCounter.addAndGet(bytes)
-        _runtime.update { it.copy(rxBytes = total) }
+        rxCounter.addAndGet(bytes)
     }
 
     fun addTxBytes(bytes: Long) {
-        val total = txCounter.addAndGet(bytes)
-        _runtime.update { it.copy(txBytes = total) }
+        txCounter.addAndGet(bytes)
+    }
+
+    fun flushBytes() {
+        val now = System.currentTimeMillis()
+        lastUpdateMs.set(now)
+        val rx = rxCounter.get()
+        val tx = txCounter.get()
+        _runtime.update { it.copy(rxBytes = rx, txBytes = tx) }
     }
 
     fun updatePing(pingMs: Int) {

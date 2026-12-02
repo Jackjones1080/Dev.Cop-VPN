@@ -12,6 +12,8 @@ import com.devcop.app.masque.AetherEndpoint
 import com.devcop.app.masque.IpScan
 import com.devcop.app.masque.MasqueEndpointScanner
 import com.devcop.app.masque.MasqueRegistrar
+import com.devcop.app.masque.ProtocolConflict
+import com.devcop.app.masque.ProtocolConflictResolver
 import com.devcop.app.masque.ScanMode
 import com.devcop.app.service.VpnConnectionState
 import com.devcop.app.service.VpnForegroundService
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -99,6 +102,15 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     private val _settings = MutableStateFlow(storage.loadSettings())
     val settings: StateFlow<VpnSettings> = _settings.asStateFlow()
 
+    val protocolConflict: StateFlow<ProtocolConflict?> = combine(
+        _settings,
+        _currentKey,
+        _scannedEndpoints
+    ) { currentSettings, key, endpoints ->
+        val selectedEp = endpoints.firstOrNull { it.formattedEndpoint() == key.endpoint }
+        ProtocolConflictResolver.detect(currentSettings.protocolVersion, selectedEp)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     init {
         viewModelScope.launch {
             VpnStateHolder.runtime.collect { rt ->
@@ -157,13 +169,13 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         ipv6 = ipv6
     )
 
-    fun startVpnConnection() {
+    fun startVpnConnection(protocolOverride: String? = null) {
         _statusError.value = null
         val endpoint = _currentKey.value.endpoint.ifBlank { "162.159.198.2:443" }
         VpnForegroundService.startConnect(
             context = getApplication(),
             endpoint = endpoint,
-            protocol = _settings.value.protocolVersion
+            protocol = protocolOverride ?: _settings.value.protocolVersion
         )
     }
 

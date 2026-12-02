@@ -88,7 +88,8 @@ class VpnForegroundService : VpnService() {
                 val protocol = protocolOverride ?: settings.protocolVersion
 
                 var account = storage.loadAccount()
-                val scannedBest = storage.loadEndpoints().firstOrNull()?.formattedEndpoint()
+                val scannedEndpoints = storage.loadEndpoints()
+                val scannedBest = scannedEndpoints.firstOrNull()?.formattedEndpoint()
                 val explicitEndpoint = endpointOverride ?: scannedBest
 
                 VpnStateHolder.setConnecting(
@@ -144,6 +145,10 @@ class VpnForegroundService : VpnService() {
                     }
                 }
 
+                val matchedScannedProtocol = scannedEndpoints
+                    .firstOrNull { it.formattedEndpoint() == parsedEndpoint.toString() }
+                    ?.protocol
+
                 val tunnel = connectBestTunnel(
                     protocol = protocol,
                     endpointIp = endpointIp,
@@ -153,7 +158,8 @@ class VpnForegroundService : VpnService() {
                     privateKey = privateKey,
                     peerPubKey = peerPubKey,
                     onPacketReceived = onPacketFromTunnel,
-                    onDisconnected = onTunnelDisconnected
+                    onDisconnected = onTunnelDisconnected,
+                    scannedEndpointProtocol = matchedScannedProtocol
                 )
                 activeTunnel = tunnel
 
@@ -177,14 +183,20 @@ class VpnForegroundService : VpnService() {
                 // Start TUN -> Tunnel packet pump
                 startTunReader(pfd, tunnel, settings.mtu)
 
-                // Periodically sample real RTT ping from the active tunnel
+                // Periodically flush traffic counters (every 1s) and sample real RTT ping from the active tunnel (every 4s)
                 pingJob = serviceScope.launch {
+                    var loopCount = 0
                     while (isActive && !isTearingDown.get()) {
-                        val ping = runCatching { tunnel.measurePingMs() }.getOrNull()
-                        if (ping != null && ping > 0) {
-                            VpnStateHolder.updatePing(ping)
+                        VpnStateHolder.flushBytes()
+                        loopCount++
+                        if (loopCount >= 4) {
+                            loopCount = 0
+                            val ping = runCatching { tunnel.measurePingMs() }.getOrNull()
+                            if (ping != null && ping > 0) {
+                                VpnStateHolder.updatePing(ping)
+                            }
                         }
-                        delay(4_000L)
+                        delay(1_000L)
                     }
                 }
             } catch (ce: CancellationException) {
@@ -206,34 +218,49 @@ class VpnForegroundService : VpnService() {
         privateKey: java.security.PrivateKey,
         peerPubKey: java.security.PublicKey?,
         onPacketReceived: (ByteArray) -> Unit,
-        onDisconnected: (Throwable?) -> Unit
+        onDisconnected: (Throwable?) -> Unit,
+        scannedEndpointProtocol: String? = null
     ): MasqueTunnel {
         if (protocol == "HTTP/2 MASQUE") {
-            val h2 = MasqueHttp2Tunnel(
-                endpointIp = endpointIp,
-                endpointPort = endpointPort,
-                clientCertificate = clientCert,
-                clientPrivateKey = privateKey,
-                peerPublicKey = peerPubKey,
-                sni = sni,
-                protectSocket = { sock -> protect(sock) }
-            )
-            h2.connect(onPacketReceived, onDisconnected)
-            return h2
+            return try {
+                val h2 = MasqueHttp2Tunnel(
+                    endpointIp = endpointIp,
+                    endpointPort = endpointPort,
+                    clientCertificate = clientCert,
+                    clientPrivateKey = privateKey,
+                    peerPublicKey = peerPubKey,
+                    sni = sni,
+                    protectSocket = { sock -> protect(sock) }
+                )
+                h2.connect(onPacketReceived, onDisconnected)
+                h2
+            } catch (err: Throwable) {
+                if (scannedEndpointProtocol != null && scannedEndpointProtocol.contains("HTTP/3") && !scannedEndpointProtocol.contains("HTTP/2")) {
+                    throw IOException("HTTP/2 MASQUE failed on HTTP/3-verified endpoint. Switch Tunnel Protocol to HTTP/3 MASQUE or Auto.", err)
+                }
+                throw err
+            }
         }
 
         if (protocol == "HTTP/3 MASQUE") {
-            val h3 = MasqueHttp3Tunnel(
-                endpointIp = endpointIp,
-                endpointPort = endpointPort,
-                clientCertificate = clientCert,
-                clientPrivateKey = privateKey,
-                peerPublicKey = peerPubKey,
-                sni = sni,
-                protectDatagramSocket = { sock -> protect(sock) }
-            )
-            h3.connect(onPacketReceived, onDisconnected)
-            return h3
+            return try {
+                val h3 = MasqueHttp3Tunnel(
+                    endpointIp = endpointIp,
+                    endpointPort = endpointPort,
+                    clientCertificate = clientCert,
+                    clientPrivateKey = privateKey,
+                    peerPublicKey = peerPubKey,
+                    sni = sni,
+                    protectDatagramSocket = { sock -> protect(sock) }
+                )
+                h3.connect(onPacketReceived, onDisconnected)
+                h3
+            } catch (err: Throwable) {
+                if (scannedEndpointProtocol != null && scannedEndpointProtocol.contains("HTTP/2") && !scannedEndpointProtocol.contains("HTTP/3")) {
+                    throw IOException("HTTP/3 MASQUE failed on HTTP/2-verified endpoint. Switch Tunnel Protocol to HTTP/2 MASQUE or Auto.", err)
+                }
+                throw err
+            }
         }
 
         // Auto mode ("HTTP/3 & HTTP/2"): try HTTP/3 QUIC first, fall back to HTTP/2 TCP+TLS

@@ -7,31 +7,42 @@ import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.devcop.app.ui.components.VpnScreen
@@ -54,6 +65,26 @@ class MainActivity : ComponentActivity() {
             val settings by viewModel.settings.collectAsState()
 
             val layoutDirection = if (settings.language == "Persian") LayoutDirection.Rtl else LayoutDirection.Ltr
+            val isDark = when (settings.themeMode) {
+                "Dark" -> true
+                "Light" -> false
+                else -> isSystemInDarkTheme()
+            }
+
+            LaunchedEffect(isDark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (isDark) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (isDark) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    }
+                )
+            }
 
             CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
                 DevCopTheme(
@@ -90,6 +121,7 @@ fun PattNgApp(viewModel: VpnViewModel = viewModel()) {
     val scanError by viewModel.scanError.collectAsState()
     val scanLog by viewModel.scanLog.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val protocolConflict by viewModel.protocolConflict.collectAsState()
 
     val strings = getStrings(settings.language)
 
@@ -143,22 +175,54 @@ fun PattNgApp(viewModel: VpnViewModel = viewModel()) {
 
     Scaffold(
         bottomBar = {
-            NavigationBar(
-                modifier = Modifier.fillMaxWidth()
+            Surface(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                color = MaterialTheme.colorScheme.surfaceColorAtElevation(3.dp),
+                tonalElevation = 3.dp,
+                shadowElevation = 8.dp,
+                border = androidx.compose.foundation.BorderStroke(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                )
             ) {
-                items.forEachIndexed { index, (screen, title) ->
-                    val selected = pagerState.currentPage == index
-                    NavigationBarItem(
-                        icon = { Icon(screen.icon, contentDescription = title) },
-                        label = { Text(title, maxLines = 1) },
-                        selected = selected,
-                        onClick = {
-                            coroutineScope.launch {
-                                pagerState.animateScrollToPage(index)
-                            }
-                        },
-                        modifier = Modifier.testTag("nav_${screen.route}")
-                    )
+                NavigationBar(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    containerColor = Color.Transparent,
+                    tonalElevation = 0.dp
+                ) {
+                    items.forEachIndexed { index, (screen, title) ->
+                        val selected = pagerState.currentPage == index
+                        NavigationBarItem(
+                            icon = { Icon(screen.icon, contentDescription = title) },
+                            label = {
+                                Text(
+                                    text = title,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            selected = selected,
+                            onClick = {
+                                coroutineScope.launch {
+                                    pagerState.animateScrollToPage(index)
+                                }
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                indicatorColor = MaterialTheme.colorScheme.primary,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                            ),
+                            modifier = Modifier
+                                .padding(horizontal = 2.dp)
+                                .testTag("nav_${screen.route}")
+                        )
+                    }
                 }
             }
         }
@@ -181,9 +245,14 @@ fun PattNgApp(viewModel: VpnViewModel = viewModel()) {
                     activeEndpoint = currentKey.endpoint,
                     statusError = statusError,
                     language = settings.language,
+                    protocolConflict = protocolConflict,
                     onToggleConnection = onToggleVpn,
                     onProtocolChange = { newProto ->
                         viewModel.updateSettings(settings.copy(protocolVersion = newProto))
+                    },
+                    onSwitchProtocolAndConnect = { resolvedProto ->
+                        viewModel.updateSettings(settings.copy(protocolVersion = resolvedProto))
+                        onToggleVpn()
                     },
                     onDismissError = { viewModel.clearStatusError() }
                 )
@@ -208,27 +277,13 @@ fun PattNgApp(viewModel: VpnViewModel = viewModel()) {
                     scanLog = scanLog,
                     errorMessage = scanError,
                     language = settings.language,
+                    tunnelProtocol = settings.protocolVersion,
+                    onSwitchTunnelProtocol = { resolvedProto ->
+                        viewModel.updateSettings(settings.copy(protocolVersion = resolvedProto))
+                    },
                     onStartScan = { viewModel.startScanning() },
                     onCancelScan = { viewModel.cancelScanning() },
-                    onSelectEndpoint = { ep -> viewModel.selectEndpoint(ep) },
-                    onScanModeChange = { nextMode ->
-                        viewModel.updateSettings(settings.copy(scanMode = nextMode))
-                    },
-                    onScanIpVersionChange = { nextIp ->
-                        viewModel.updateSettings(settings.copy(scanIpVersion = nextIp))
-                    },
-                    onScanTransportChange = { nextTransport ->
-                        viewModel.updateSettings(settings.copy(scanTransport = nextTransport))
-                    },
-                    onScanAddressChange = { address ->
-                        viewModel.updateSettings(settings.copy(scanAddress = address))
-                    },
-                    onScanPortChange = { port ->
-                        viewModel.updateSettings(settings.copy(scanPort = port))
-                    },
-                    onMasqueSniChange = { sni ->
-                        viewModel.updateSettings(settings.copy(masqueSni = sni))
-                    }
+                    onSelectEndpoint = { ep -> viewModel.selectEndpoint(ep) }
                 )
                 3 -> SettingsScreen(
                     settings = settings,

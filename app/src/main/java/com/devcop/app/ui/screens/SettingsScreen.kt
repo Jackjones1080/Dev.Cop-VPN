@@ -1,5 +1,11 @@
 package com.devcop.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,8 +14,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,10 +32,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.devcop.app.data.VpnSettings
+import com.devcop.app.masque.AetherEndpoint
 import com.devcop.app.masque.IpScan
 import com.devcop.app.masque.MasqueTlsConfig
 import com.devcop.app.masque.ScanMode
 import com.devcop.app.ui.theme.getStrings
+
+private const val TRANSPORT_H2 = "HTTP/2 MASQUE"
+private const val TRANSPORT_H3 = "HTTP/3 MASQUE"
+private const val TRANSPORT_AUTO = "HTTP/3 & HTTP/2"
 
 @Composable
 fun SettingsScreen(
@@ -36,6 +53,11 @@ fun SettingsScreen(
     var language by remember(settings.language) { mutableStateOf(settings.language) }
     var sniInput by remember(settings.masqueSni) { mutableStateOf(settings.masqueSni) }
     var sniError by remember(settings.masqueSni) { mutableStateOf(false) }
+
+    var appearanceExpanded by remember { mutableStateOf(true) }
+    var scannerConfigExpanded by remember { mutableStateOf(false) }
+
+    val preferredPeer = AetherEndpoint.of(settings.scanAddress, settings.scanPort)?.toString()
 
     val colorOptions = listOf(
         "Indigo" to Color(0xFF6366F1),
@@ -55,93 +77,224 @@ fun SettingsScreen(
     val ipOptions = listOf(
         IpScan.V4 to "IPv4",
         IpScan.V6 to "IPv6",
-        IpScan.BOTH to "Dual"
+        IpScan.BOTH to "IPv4 + IPv6"
+    )
+    val transportOptions = listOf(
+        TRANSPORT_H2 to strings.scanTransportH2,
+        TRANSPORT_H3 to strings.scanTransportH3,
+        TRANSPORT_AUTO to strings.scanTransportAuto
     )
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Theme Mode Section
+        // Unified Page Header
         item {
-            Card(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f)),
+                    modifier = Modifier.size(42.dp)
                 ) {
-                    Text(text = strings.themeMode, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("System Default", "Dark", "Light").forEach { mode ->
-                            FilterChip(
-                                selected = themeMode == mode,
-                                onClick = {
-                                    themeMode = mode
-                                    onUpdateSettings(settings.copy(themeMode = mode))
-                                },
-                                label = { Text(mode) },
-                                modifier = Modifier.testTag("chip_theme_$mode")
-                            )
-                        }
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = strings.settings,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = strings.settingsSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
 
-        // App Color Section (Showing color swatches instead of names)
+        // 1. Collapsible Section: Appearance & Language (Theme, Color, Language)
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(text = strings.appColor, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { appearanceExpanded = !appearanceExpanded }
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        colorOptions.forEach { (name, color) ->
-                            val isSelected = accentColor == name
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        accentColor = name
-                                        onUpdateSettings(settings.copy(accentColor = name))
-                                    }
-                                    .testTag("color_swatch_$name"),
-                                contentAlignment = Alignment.Center
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.size(36.dp)
                             ) {
-                                Box(
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Palette,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = strings.appearanceTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "$themeMode • $accentColor • ${if (language == "Persian") "فارسی" else "English"}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        IconButton(onClick = { appearanceExpanded = !appearanceExpanded }) {
+                            Icon(
+                                imageVector = if (appearanceExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = "Toggle Appearance"
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = appearanceExpanded,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .padding(bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                            // Theme Mode
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = strings.themeMode,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Row(
                                     modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(color)
-                                        .then(
-                                            if (isSelected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                            else Modifier
-                                        ),
-                                    contentAlignment = Alignment.Center
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            Icons.Default.Check,
-                                            contentDescription = "Selected",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(20.dp)
+                                    listOf("System Default", "Dark", "Light").forEach { mode ->
+                                        FilterChip(
+                                            selected = themeMode == mode,
+                                            onClick = {
+                                                themeMode = mode
+                                                onUpdateSettings(settings.copy(themeMode = mode))
+                                            },
+                                            label = { Text(mode) },
+                                            modifier = Modifier.testTag("chip_theme_$mode")
+                                        )
+                                    }
+                                }
+                            }
+
+                            // App Color Swatches
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = strings.appColor,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    colorOptions.forEach { (name, color) ->
+                                        val isSelected = accentColor == name
+                                        Box(
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clip(CircleShape)
+                                                .clickable {
+                                                    accentColor = name
+                                                    onUpdateSettings(settings.copy(accentColor = name))
+                                                }
+                                                .testTag("color_swatch_$name"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(38.dp)
+                                                    .clip(CircleShape)
+                                                    .background(color)
+                                                    .then(
+                                                        if (isSelected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                                        else Modifier
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (isSelected) {
+                                                    Icon(
+                                                        Icons.Default.Check,
+                                                        contentDescription = "Selected",
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Language
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = strings.language,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf("English", "Persian").forEach { lang ->
+                                        FilterChip(
+                                            selected = language == lang,
+                                            onClick = {
+                                                language = lang
+                                                onUpdateSettings(settings.copy(language = lang))
+                                            },
+                                            label = { Text(if (lang == "Persian") "فارسی" else "English") },
+                                            modifier = Modifier.testTag("chip_lang_$lang")
                                         )
                                     }
                                 }
@@ -152,160 +305,267 @@ fun SettingsScreen(
             }
         }
 
-        // Language Section
+        // 2. Section: Scanner Configuration (Includes Scan Mode, IP, Transport, Peer, SNI & Zero Trust Pools)
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(text = strings.language, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("English", "Persian").forEach { lang ->
-                            FilterChip(
-                                selected = language == lang,
-                                onClick = {
-                                    language = lang
-                                    onUpdateSettings(settings.copy(language = lang))
-                                },
-                                label = { Text(if (lang == "Persian") "فارسی" else "English") },
-                                modifier = Modifier.testTag("chip_lang_$lang")
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // MASQUE Transport & Scanner Section
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Text(
-                        text = strings.masqueTransportTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-
-                    OutlinedTextField(
-                        value = sniInput,
-                        onValueChange = { next ->
-                            sniInput = next
-                            val validated = MasqueTlsConfig.masqueSniOf(next)
-                            if (validated.isSuccess) {
-                                sniError = false
-                                onUpdateSettings(settings.copy(masqueSni = validated.getOrThrow()))
-                            } else {
-                                sniError = true
-                            }
-                        },
-                        label = { Text(strings.masqueSniLabel) },
-                        placeholder = { Text(MasqueTlsConfig.DEFAULT_MASQUE_SNI) },
-                        singleLine = true,
-                        isError = sniError,
-                        supportingText = {
-                            Text(if (sniError) strings.masqueSniInvalid else strings.masqueSniHint)
-                        },
-                        trailingIcon = {
-                            if (sniInput != MasqueTlsConfig.DEFAULT_MASQUE_SNI) {
-                                TextButton(
-                                    onClick = {
-                                        sniInput = MasqueTlsConfig.DEFAULT_MASQUE_SNI
-                                        sniError = false
-                                        onUpdateSettings(settings.copy(masqueSni = MasqueTlsConfig.DEFAULT_MASQUE_SNI))
-                                    },
-                                    modifier = Modifier.testTag("btn_reset_masque_sni")
-                                ) {
-                                    Text(strings.resetDefault)
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("input_masque_sni")
-                    )
-
-                    Text(
-                        text = strings.scanModeLabel,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val activeMode = ScanMode.parse(settings.scanMode)
-                        modeOptions.forEach { (mode, label) ->
-                            FilterChip(
-                                selected = activeMode == mode,
-                                onClick = { onUpdateSettings(settings.copy(scanMode = mode.type)) },
-                                label = { Text(label) },
-                                modifier = Modifier.testTag("settings_chip_mode_${mode.type}")
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = strings.scanIpVersionLabel,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val activeIp = IpScan.parse(settings.scanIpVersion)
-                        ipOptions.forEach { (ipOpt, label) ->
-                            FilterChip(
-                                selected = activeIp == ipOpt,
-                                onClick = { onUpdateSettings(settings.copy(scanIpVersion = ipOpt.type)) },
-                                label = { Text(label) },
-                                modifier = Modifier.testTag("settings_chip_ip_${ipOpt.type}")
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
+                            .clickable { scannerConfigExpanded = !scannerConfigExpanded }
+                            .padding(16.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text(
-                                text = strings.zeroTrustScanLabel,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = strings.zeroTrustScanHint,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Radar,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = strings.scanConfigTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "${ScanMode.parse(settings.scanMode).type.replaceFirstChar { it.uppercase() }} • ${if (IpScan.parse(settings.scanIpVersion) == IpScan.BOTH) "Dual" else settings.scanIpVersion.uppercase()} • ${settings.scanTransport.substringBefore(" ")}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        IconButton(onClick = { scannerConfigExpanded = !scannerConfigExpanded }) {
+                            Icon(
+                                imageVector = if (scannerConfigExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = "Toggle Scanner Configuration"
                             )
                         }
-                        Switch(
-                            checked = settings.zeroTrustScan,
-                            onCheckedChange = { checked ->
-                                onUpdateSettings(settings.copy(zeroTrustScan = checked))
-                            },
-                            modifier = Modifier.testTag("switch_zero_trust_scan")
-                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = scannerConfigExpanded,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .padding(bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                            // Scan Mode
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = strings.scanModeLabel,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    val activeMode = ScanMode.parse(settings.scanMode)
+                                    modeOptions.forEach { (mode, label) ->
+                                        FilterChip(
+                                            selected = activeMode == mode,
+                                            onClick = { onUpdateSettings(settings.copy(scanMode = mode.type)) },
+                                            label = { Text(label) },
+                                            modifier = Modifier.testTag("settings_chip_mode_${mode.type}")
+                                        )
+                                    }
+                                }
+                            }
+
+                            // IP Version
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = strings.scanIpVersionLabel,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    val activeIp = IpScan.parse(settings.scanIpVersion)
+                                    ipOptions.forEach { (ipOpt, label) ->
+                                        FilterChip(
+                                            selected = activeIp == ipOpt,
+                                            onClick = { onUpdateSettings(settings.copy(scanIpVersion = ipOpt.type)) },
+                                            label = { Text(label) },
+                                            modifier = Modifier.testTag("settings_chip_ip_${ipOpt.type}")
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Transport Protocol
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = strings.scanTransportLabel,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    transportOptions.forEach { (transport, label) ->
+                                        FilterChip(
+                                            selected = settings.scanTransport == transport,
+                                            onClick = { onUpdateSettings(settings.copy(scanTransport = transport)) },
+                                            label = { Text(label) },
+                                            modifier = Modifier.testTag("settings_chip_transport_${transport}")
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Target Peer & Port
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = strings.scanTargetTitle,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    OutlinedTextField(
+                                        value = settings.scanAddress,
+                                        onValueChange = { address -> onUpdateSettings(settings.copy(scanAddress = address)) },
+                                        singleLine = true,
+                                        isError = preferredPeer == null,
+                                        label = { Text(strings.scanAddressLabel) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("scanner_address")
+                                    )
+                                    OutlinedTextField(
+                                        value = settings.scanPort,
+                                        onValueChange = { raw ->
+                                            val digits = raw.filter(Char::isDigit).take(5)
+                                            onUpdateSettings(settings.copy(scanPort = digits))
+                                        },
+                                        singleLine = true,
+                                        isError = preferredPeer == null,
+                                        label = { Text(strings.scanPortLabel) },
+                                        modifier = Modifier
+                                            .weight(0.42f)
+                                            .testTag("scanner_port")
+                                    )
+                                }
+                                Text(
+                                    text = strings.scanPeerHint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            // MASQUE SNI
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedTextField(
+                                    value = sniInput,
+                                    onValueChange = { next ->
+                                        sniInput = next
+                                        val validated = MasqueTlsConfig.masqueSniOf(next)
+                                        if (validated.isSuccess) {
+                                            sniError = false
+                                            onUpdateSettings(settings.copy(masqueSni = validated.getOrThrow()))
+                                        } else {
+                                            sniError = true
+                                        }
+                                    },
+                                    label = { Text(strings.masqueSniLabel) },
+                                    placeholder = { Text(MasqueTlsConfig.DEFAULT_MASQUE_SNI) },
+                                    singleLine = true,
+                                    isError = sniError,
+                                    supportingText = {
+                                        Text(if (sniError) strings.masqueSniInvalid else strings.masqueSniHint)
+                                    },
+                                    trailingIcon = {
+                                        if (sniInput != MasqueTlsConfig.DEFAULT_MASQUE_SNI) {
+                                            TextButton(
+                                                onClick = {
+                                                    sniInput = MasqueTlsConfig.DEFAULT_MASQUE_SNI
+                                                    sniError = false
+                                                    onUpdateSettings(settings.copy(masqueSni = MasqueTlsConfig.DEFAULT_MASQUE_SNI))
+                                                },
+                                                modifier = Modifier.testTag("btn_reset_masque_sni")
+                                            ) {
+                                                Text(strings.resetDefault)
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("input_masque_sni")
+                                )
+                            }
+
+                            // Zero Trust Pools Switch (Moved directly inside Scanner Configuration)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 12.dp)
+                                ) {
+                                    Text(
+                                        text = strings.zeroTrustScanLabel,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = strings.zeroTrustScanHint,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = settings.zeroTrustScan,
+                                    onCheckedChange = { checked ->
+                                        onUpdateSettings(settings.copy(zeroTrustScan = checked))
+                                    },
+                                    modifier = Modifier.testTag("switch_zero_trust_scan")
+                                )
+                            }
+                        }
                     }
                 }
             }
