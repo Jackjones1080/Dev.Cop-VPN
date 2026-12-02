@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Unit tests mirroring PattNG's AetherEndpointTest.kt plus edge cases for port/IP canonicalization.
+ * Unit tests for endpoint parsing plus edge cases for port/IP canonicalization.
  */
 class AetherEndpointTest {
 

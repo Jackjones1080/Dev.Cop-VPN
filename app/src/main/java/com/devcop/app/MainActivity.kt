@@ -91,7 +91,7 @@ class MainActivity : ComponentActivity() {
                     themeMode = settings.themeMode,
                     accentColor = settings.accentColor
                 ) {
-                    PattNgApp(viewModel = viewModel)
+                    DevCopApp(viewModel = viewModel)
                 }
             }
         }
@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PattNgApp(viewModel: VpnViewModel = viewModel()) {
+fun DevCopApp(viewModel: VpnViewModel = viewModel()) {
     val context = LocalContext.current
     val pagerState = rememberPagerState(pageCount = { 5 })
     val coroutineScope = rememberCoroutineScope()

@@ -1,6 +1,6 @@
 /*
  * MASQUE TLS configuration, SNI rules, SPKI pins, and Chrome fingerprint alignment adapted from
- * Aether (CluvexStudio, GNU AGPL-3.0, commit d58f9d568083129ce2c767c85054021eb3ee6a38) and PattNG.
+ * the open-source Aether project (GNU AGPL-3.0, commit d58f9d568083129ce2c767c85054021eb3ee6a38).
  */
 package com.devcop.app.masque
 
@@ -15,7 +15,7 @@ import javax.net.ssl.SSLSocket
 
 object MasqueTlsConfig {
 
-    /** Default MASQUE ClientHello SNI matching Aether consts::DEFAULT_MASQUE_SNI & PattNG. */
+    /** Default MASQUE ClientHello SNI matching Aether consts::DEFAULT_MASQUE_SNI. */
     const val DEFAULT_MASQUE_SNI = "www.cloudflare.com"
 
     /** Legacy WARP client CONNECT SNI (still recognized for SAN trust verification). */
@@ -63,7 +63,7 @@ object MasqueTlsConfig {
     )
 
     /**
-     * Documents the gap between PattNG's AetherFingerprint.CHROME (BoringSSL native binary)
+     * Documents the gap between Aether's AetherFingerprint.CHROME (BoringSSL native binary)
      * and Android's managed Conscrypt / Kwik agent15 TLS stacks.
      */
     const val ANDROID_GREASE_LIMITATION_NOTE =

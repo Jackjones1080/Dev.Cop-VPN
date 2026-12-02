@@ -1,5 +1,5 @@
 /*
- * Real Cloudflare WARP MASQUE Endpoint Scanner aligned with PattNG & Aether
+ * Real Cloudflare WARP MASQUE Endpoint Scanner aligned with Aether
  * (CluvexStudio, GNU AGPL-3.0, commit d58f9d568083129ce2c767c85054021eb3ee6a38).
  *
  * Verifies candidates end-to-end with TLS/QUIC handshake, SNI, SPKI pinning,

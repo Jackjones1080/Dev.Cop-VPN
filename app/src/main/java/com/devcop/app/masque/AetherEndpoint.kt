@@ -1,6 +1,6 @@
 /*
- * Endpoint parsing and canonical IPv4/IPv6 validation adapted from PattNG (AetherEndpoint)
- * and Aether (CluvexStudio, GNU AGPL-3.0, commit d58f9d568083129ce2c767c85054021eb3ee6a38).
+ * Endpoint parsing and canonical IPv4/IPv6 validation adapted from the open-source Aether project
+ * (GNU AGPL-3.0, commit d58f9d568083129ce2c767c85054021eb3ee6a38).
  */
 package com.devcop.app.masque
 
