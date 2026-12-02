@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -126,21 +128,29 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Real elapsed duration clock synchronized with VpnStateHolder.connectedSinceMs
+        // Run the visible duration clock only during an active connection; collectLatest
+        // cancels the timer immediately when the VPN disconnects.
         viewModelScope.launch {
-            while (true) {
-                val rt = VpnStateHolder.runtime.value
-                if (rt.state == VpnConnectionState.CONNECTED && rt.connectedSinceMs > 0L) {
-                    val elapsedSec = ((System.currentTimeMillis() - rt.connectedSinceMs) / 1000L).coerceAtLeast(0L)
-                    val hrs = elapsedSec / 3600L
-                    val mins = (elapsedSec % 3600L) / 60L
-                    val secs = elapsedSec % 60L
-                    _connectionTime.value = String.format("%02d:%02d:%02d", hrs, mins, secs)
-                } else {
-                    _connectionTime.value = "00:00:00"
+            VpnStateHolder.runtime
+                .map { runtime ->
+                    runtime.connectedSinceMs.takeIf { runtime.state == VpnConnectionState.CONNECTED } ?: 0L
                 }
-                delay(1000L)
-            }
+                .distinctUntilChanged()
+                .collectLatest { connectedSinceMs ->
+                    if (connectedSinceMs <= 0L) {
+                        _connectionTime.value = "00:00:00"
+                    } else {
+                        while (true) {
+                            val elapsedSec = ((System.currentTimeMillis() - connectedSinceMs) / 1000L)
+                                .coerceAtLeast(0L)
+                            val hrs = elapsedSec / 3600L
+                            val mins = (elapsedSec % 3600L) / 60L
+                            val secs = elapsedSec % 60L
+                            _connectionTime.value = String.format("%02d:%02d:%02d", hrs, mins, secs)
+                            delay(1000L)
+                        }
+                    }
+                }
         }
     }
 

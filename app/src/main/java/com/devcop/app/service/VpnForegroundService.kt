@@ -183,20 +183,20 @@ class VpnForegroundService : VpnService() {
                 // Start TUN -> Tunnel packet pump
                 startTunReader(pfd, tunnel, settings.mtu)
 
-                // Periodically flush traffic counters (every 1s) and sample real RTT ping from the active tunnel (every 4s)
+                // Keep traffic charts responsive while reducing HTTP/2 keepalive traffic on mobile radios.
                 pingJob = serviceScope.launch {
-                    var loopCount = 0
+                    var elapsedSincePingMs = 0L
                     while (isActive && !isTearingDown.get()) {
                         VpnStateHolder.flushBytes()
-                        loopCount++
-                        if (loopCount >= 4) {
-                            loopCount = 0
+                        elapsedSincePingMs += METRICS_INTERVAL_MS
+                        if (elapsedSincePingMs >= PING_INTERVAL_MS) {
+                            elapsedSincePingMs = 0L
                             val ping = runCatching { tunnel.measurePingMs() }.getOrNull()
                             if (ping != null && ping > 0) {
                                 VpnStateHolder.updatePing(ping)
                             }
                         }
-                        delay(1_000L)
+                        delay(METRICS_INTERVAL_MS)
                     }
                 }
             } catch (ce: CancellationException) {
@@ -458,6 +458,8 @@ class VpnForegroundService : VpnService() {
         private const val CHANNEL_ID = "devcop_vpn_channel"
         private const val NOTIFICATION_ID = 1001
         private const val DEFAULT_ENDPOINT = "162.159.198.2:443"
+        private const val METRICS_INTERVAL_MS = 1_000L
+        private const val PING_INTERVAL_MS = 15_000L
 
         const val ACTION_CONNECT = "com.devcop.app.action.CONNECT"
         const val ACTION_DISCONNECT = "com.devcop.app.action.DISCONNECT"
