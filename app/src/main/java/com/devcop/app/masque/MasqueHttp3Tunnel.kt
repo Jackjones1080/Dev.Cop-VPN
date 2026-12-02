@@ -50,6 +50,7 @@ class MasqueHttp3Tunnel(
     private var qpackDecStream: QuicStream? = null
     private var connectStream: QuicStream? = null
     private val callbackExecutor = Executors.newSingleThreadExecutor()
+    private val datagramExecutor = Executors.newSingleThreadExecutor()
     private val closed = AtomicBoolean(false)
 
     @Volatile
@@ -63,7 +64,6 @@ class MasqueHttp3Tunnel(
         onDisconnected: (Throwable?) -> Unit
     ) {
         val serverSettingsReady = CompletableDeferred<Unit>()
-        val datagramExecutor = Executors.newSingleThreadExecutor()
         val resolvedSni = MasqueTlsConfig.masqueSniOrDefault(sni)
 
         try {
@@ -217,7 +217,6 @@ class MasqueHttp3Tunnel(
             }
         } catch (t: Throwable) {
             close()
-            datagramExecutor.shutdownNow()
             throw t
         }
     }
@@ -329,6 +328,7 @@ class MasqueHttp3Tunnel(
         runCatching { qpackDecStream?.outputStream?.close() }
         runCatching { quicConnection?.close() }
         runCatching { callbackExecutor.shutdownNow() }
+        runCatching { datagramExecutor.shutdownNow() }
     }
 
     private fun readExactly(input: InputStream, dest: ByteArray) {
