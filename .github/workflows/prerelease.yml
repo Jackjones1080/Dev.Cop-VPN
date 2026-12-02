@@ -50,23 +50,29 @@ jobs:
 
       - name: Prepare persistent release signing keystore
         env:
-          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
-          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 || vars.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD || vars.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS || vars.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD || vars.RELEASE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           for name in RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
             if [ -z "${!name}" ]; then
-              echo "Missing required repository secret: ${name}"
+              echo "::error::Missing required repository secret or variable: ${name}"
               exit 1
             fi
           done
           KEYSTORE_PATH="${RUNNER_TEMP}/devcop-release.keystore"
-          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          if ! printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"; then
+            echo "::error::Failed to decode RELEASE_KEYSTORE_BASE64 as valid Base64"
+            exit 1
+          fi
           chmod 600 "$KEYSTORE_PATH"
-          keytool -list -keystore "$KEYSTORE_PATH" \
-            -storepass "$RELEASE_STORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" > /dev/null
+          if ! keytool -list -keystore "$KEYSTORE_PATH" \
+            -storepass "$RELEASE_STORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" > /dev/null; then
+            echo "::error::Failed to verify keystore with RELEASE_STORE_PASSWORD and RELEASE_KEY_ALIAS"
+            exit 1
+          fi
 
       - name: Normalize version and tag
         env:
@@ -74,13 +80,13 @@ jobs:
           RAW_INPUT_CODE: ${{ github.event.inputs.version_code }}
         run: |
           set -euo pipefail
-          RAW_VER="$(printf '%s' "$RAW_INPUT_VER" | xargs)"
+          RAW_VER="$(printf '%s' "$RAW_INPUT_VER" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
           CLEAN_VER="${RAW_VER#v}"
           if [ -z "$CLEAN_VER" ]; then
             echo "Version input cannot be empty"
             exit 1
           fi
-          VER_CODE="$(printf '%s' "$RAW_INPUT_CODE" | xargs)"
+          VER_CODE="$(printf '%s' "$RAW_INPUT_CODE" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
           if ! [[ "$VER_CODE" =~ ^[1-9][0-9]{0,9}$ ]] || [ "$VER_CODE" -gt 2100000000 ]; then
             echo "version_code must be a positive integer no greater than 2100000000"
             exit 1
@@ -92,12 +98,13 @@ jobs:
       - name: Run unit tests and build release APK
         env:
           ORG_GRADLE_PROJECT_releaseStoreFile: ${{ runner.temp }}/devcop-release.keystore
-          ORG_GRADLE_PROJECT_releaseStorePassword: ${{ secrets.RELEASE_STORE_PASSWORD }}
-          ORG_GRADLE_PROJECT_releaseKeyAlias: ${{ secrets.RELEASE_KEY_ALIAS }}
-          ORG_GRADLE_PROJECT_releaseKeyPassword: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          ORG_GRADLE_PROJECT_releaseStorePassword: ${{ secrets.RELEASE_STORE_PASSWORD || vars.RELEASE_STORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_releaseKeyAlias: ${{ secrets.RELEASE_KEY_ALIAS || vars.RELEASE_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_releaseKeyPassword: ${{ secrets.RELEASE_KEY_PASSWORD || vars.RELEASE_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           if [ -z "$ORG_GRADLE_PROJECT_releaseKeyPassword" ]; then
-            echo "Missing required repository secret: RELEASE_KEY_PASSWORD"
+            echo "::error::Missing required repository secret or variable: RELEASE_KEY_PASSWORD"
             exit 1
           fi
           gradle :app:testDebugUnitTest assembleRelease --no-daemon \
@@ -110,6 +117,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           TAG="${{ env.TAG_NAME }}"
           APK="release-artifacts/Dev.Cop-VPN-${TAG}.apk"
 
