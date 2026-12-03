@@ -30,33 +30,33 @@ If my projects have been useful to you, please support their maintenance and dev
 ---
 
 <div dir="rtl" align="left">
-<h1>Dev.Cop VPN</h1>
+<h1 dir="rtl" align="left"><bdi dir="ltr">Dev.Cop VPN</bdi></h1>
 
-<p>Dev.Cop VPN یک کلاینت VPN اندروید مبتنی بر <bdi dir="ltr">IETF MASQUE (CONNECT-IP)</bdi> است که ترافیک دستگاه را از طریق درگاه <bdi dir="ltr">Cloudflare WARP</bdi> و تونل <bdi dir="ltr">HTTP/3 (QUIC)</bdi> یا <bdi dir="ltr">HTTP/2 (TLS)</bdi> عبور می‌دهد. امکان انتخاب کشور یا شهر وجود ندارد و برنامه برای تغییر موقعیت جغرافیایی طراحی نشده است. گوشی جابه‌جا نمی‌شود، اما سایت‌ها ممکن است موقعیت را از <bdi dir="ltr">IP</bdi> خروجی تونل حدس بزنند؛ بنابراین نتیجهٔ مکان‌یابی و دسترسی به هر سایت به شبکه و سیاست همان سایت بستگی دارد.</p>
+<p dir="rtl" align="left">&#x200F;<bdi dir="ltr">Dev.Cop VPN</bdi> یک کلاینت <bdi dir="ltr">VPN</bdi> اندروید مبتنی بر <bdi dir="ltr">IETF MASQUE (CONNECT-IP)</bdi> است که ترافیک دستگاه را از طریق درگاه <bdi dir="ltr">Cloudflare WARP</bdi> و تونل <bdi dir="ltr">HTTP/3 (QUIC)</bdi> یا <bdi dir="ltr">HTTP/2 (TLS)</bdi> عبور می‌دهد. امکان انتخاب کشور یا شهر وجود ندارد و برنامه برای تغییر موقعیت جغرافیایی طراحی نشده است. گوشی جابه‌جا نمی‌شود، اما سایت‌ها ممکن است موقعیت را از <bdi dir="ltr">IP</bdi> خروجی تونل حدس بزنند؛ بنابراین نتیجهٔ مکان‌یابی و دسترسی به هر سایت به شبکه و سیاست همان سایت بستگی دارد.</p>
 
-<h2>شروع سریع</h2>
-<ol>
-  <li><a href="https://github.com/RezaFKH/Dev.Cop-VPN/releases/latest">آخرین <bdi dir="ltr">APK</bdi> را دریافت کنید</a>.</li>
-  <li>وارد بخش <b>کلیدها</b> شوید و <b>تولید جفت کلید جدید</b> را بزنید؛ تا پایان ثبت دستگاه صبر کنید.</li>
-  <li>وارد بخش <b>سرورها</b> شوید، <b>اسکن سرورها</b> را بزنید و یک سرور انتخاب کنید.</li>
-  <li>به <b>صفحه اصلی</b> برگردید، <b>اتصال</b> را بزنید و درخواست VPN اندروید را تأیید کنید.</li>
+<h2 dir="rtl" align="left">&#x200F;شروع سریع</h2>
+<ol dir="rtl" align="left">
+  <li dir="rtl" align="left">&#x200F;<a href="https://github.com/RezaFKH/Dev.Cop-VPN/releases/latest">آخرین <bdi dir="ltr">APK</bdi> را دریافت کنید</a>.</li>
+  <li dir="rtl" align="left">&#x200F;وارد بخش <b>کلیدها</b> شوید و <b>تولید جفت کلید جدید</b> را بزنید؛ تا پایان ثبت دستگاه صبر کنید.</li>
+  <li dir="rtl" align="left">&#x200F;وارد بخش <b>سرورها</b> شوید، <b>اسکن سرورها</b> را بزنید و یک سرور انتخاب کنید.</li>
+  <li dir="rtl" align="left">&#x200F;به <b>صفحه اصلی</b> برگردید، <b>اتصال</b> را بزنید و درخواست <bdi dir="ltr">VPN</bdi> اندروید را تأیید کنید.</li>
 </ol>
 
-<h2>شبکه و ایمنی</h2>
-<p>هنگام اتصال، ترافیک دستگاه (<bdi dir="ltr">IPv4</bdi> و در صورت فعال‌بودن <bdi dir="ltr">IPv6</bdi>) از VPN عبور می‌کند؛ انتخاب جداگانهٔ برنامه‌ها فعلاً پشتیبانی نمی‌شود. دسترسی فقط به سایت‌های غیرتحریمی یا بدون محدودیت تضمین نمی‌شود و به شبکه و سیاست مقصد بستگی دارد. اسکن دستی ممکن است موقتاً از شبکه، پردازنده و باتری بیشتری استفاده کند. هنگام نصب <bdi dir="ltr">APK</bdi> خارج از <bdi dir="ltr">Google Play</bdi>، <bdi dir="ltr">Play Protect</bdi> ممکن است اسکن پیشنهاد کند؛ اسکن‌کردن توصیه می‌شود.</p>
+<h2 dir="rtl" align="left">&#x200F;شبکه و ایمنی</h2>
+<p dir="rtl" align="left">&#x200F;هنگام اتصال، ترافیک دستگاه (<bdi dir="ltr">IPv4</bdi> و در صورت فعال‌بودن <bdi dir="ltr">IPv6</bdi>) از <bdi dir="ltr">VPN</bdi> عبور می‌کند؛ انتخاب جداگانهٔ برنامه‌ها فعلاً پشتیبانی نمی‌شود. دسترسی فقط به سایت‌های غیرتحریمی یا بدون محدودیت تضمین نمی‌شود و به شبکه و سیاست مقصد بستگی دارد. اسکن دستی ممکن است موقتاً از شبکه، پردازنده و باتری بیشتری استفاده کند. هنگام نصب <bdi dir="ltr">APK</bdi> خارج از <bdi dir="ltr">Google Play</bdi>، <bdi dir="ltr">Play Protect</bdi> ممکن است اسکن پیشنهاد کند؛ اسکن‌کردن توصیه می‌شود.</p>
 
-<h2>پیوندها</h2>
-<ul>
-  <li>وب‌سایت پنل Dev.Cop: <a href="https://rezafkh.github.io/devcop-landing/"><bdi dir="ltr">rezafkh.github.io/devcop-landing</bdi></a></li>
-  <li>بات پنل Dev.Cop: <a href="https://t.me/dev_cop_panel_bot"><bdi dir="ltr">t.me/dev_cop_panel_bot</bdi></a></li>
-  <li><a href="https://github.com/RezaFKH/Dev.Cop-VPN/releases">همهٔ انتشارها</a></li>
+<h2 dir="rtl" align="left">&#x200F;پیوندها</h2>
+<ul dir="rtl" align="left">
+  <li dir="rtl" align="left">&#x200F;وب‌سایت پنل Dev.Cop: <a href="https://rezafkh.github.io/devcop-landing/"><bdi dir="ltr">rezafkh.github.io/devcop-landing</bdi></a></li>
+  <li dir="rtl" align="left">&#x200F;بات پنل Dev.Cop: <a href="https://t.me/dev_cop_panel_bot"><bdi dir="ltr">t.me/dev_cop_panel_bot</bdi></a></li>
+  <li dir="rtl" align="left">&#x200F;<a href="https://github.com/RezaFKH/Dev.Cop-VPN/releases">همهٔ انتشارها</a></li>
 </ul>
 
-<h2>حمایت از توسعه</h2>
-<p>اگر پروژه های بنده مفید واقع شده، ما را در زمینه نگهداری و توسعه یاری کنید:</p>
-<ul>
-  <li><bdi dir="ltr"><b>USDT (TRC20):</b></bdi> <code dir="ltr">TQ4wrKTEtTwVWhzR6Wqtq2c2uqmqiYcFch</code></li>
-  <li><bdi dir="ltr"><b>Gram (TON):</b></bdi> <code dir="ltr">UQC_SaQepEKr3sUWmEpv869v9wROdwpRGD-i9JR9ceyULfYV</code></li>
-  <li><bdi dir="ltr"><b>TON (TON):</b></bdi> <code dir="ltr">UQA-Ib-yGnwXX8N1ffJVlk4CPpc70sF6F1HCSJKxJxH6yQAu</code></li>
+<h2 dir="rtl" align="left">&#x200F;حمایت از توسعه</h2>
+<p dir="rtl" align="left">&#x200F;اگر پروژه های بنده مفید واقع شده، ما را در زمینه نگهداری و توسعه یاری کنید:</p>
+<ul dir="rtl" align="left">
+  <li dir="rtl" align="left">&#x200F;<bdi dir="ltr"><b>USDT (TRC20):</b></bdi> <code dir="ltr">TQ4wrKTEtTwVWhzR6Wqtq2c2uqmqiYcFch</code></li>
+  <li dir="rtl" align="left">&#x200F;<bdi dir="ltr"><b>Gram (TON):</b></bdi> <code dir="ltr">UQC_SaQepEKr3sUWmEpv869v9wROdwpRGD-i9JR9ceyULfYV</code></li>
+  <li dir="rtl" align="left">&#x200F;<bdi dir="ltr"><b>TON (TON):</b></bdi> <code dir="ltr">UQA-Ib-yGnwXX8N1ffJVlk4CPpc70sF6F1HCSJKxJxH6yQAu</code></li>
 </ul>
 </div>
