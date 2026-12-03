@@ -55,8 +55,8 @@ If my projects have been useful to you, please support their maintenance and dev
 <h2 dir="rtl" align="right">&#x200F;حمایت از توسعه</h2>
 <p dir="rtl" align="right">&#x200F;اگر پروژه های بنده مفید واقع شده، ما را در زمینه نگهداری و توسعه یاری کنید:</p>
 <ul dir="rtl" align="right">
-  <li dir="rtl" align="right">&#x200F;تتر (شبکهٔ ترون): <code dir="ltr">TQ4wrKTEtTwVWhzR6Wqtq2c2uqmqiYcFch</code></li>
-  <li dir="rtl" align="right">&#x200F;گرام (شبکهٔ تون): <code dir="ltr">UQC_SaQepEKr3sUWmEpv869v9wROdwpRGD-i9JR9ceyULfYV</code></li>
-  <li dir="rtl" align="right">&#x200F;تون‌کوین (شبکهٔ تون): <code dir="ltr">UQA-Ib-yGnwXX8N1ffJVlk4CPpc70sF6F1HCSJKxJxH6yQAu</code></li>
+  <li dir="rtl" align="right">&#x200F;<bdi dir="ltr"><b>USDT (TRC20):</b></bdi> <code dir="ltr">TQ4wrKTEtTwVWhzR6Wqtq2c2uqmqiYcFch</code></li>
+  <li dir="rtl" align="right">&#x200F;<bdi dir="ltr"><b>Gram (TON):</b></bdi> <code dir="ltr">UQC_SaQepEKr3sUWmEpv869v9wROdwpRGD-i9JR9ceyULfYV</code></li>
+  <li dir="rtl" align="right">&#x200F;<bdi dir="ltr"><b>TON (TON):</b></bdi> <code dir="ltr">UQA-Ib-yGnwXX8N1ffJVlk4CPpc70sF6F1HCSJKxJxH6yQAu</code></li>
 </ul>
 </div>
