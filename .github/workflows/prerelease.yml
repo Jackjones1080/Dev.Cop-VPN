@@ -1,16 +1,16 @@
-name: Create Pre-Release & Tag
+name: Build & Publish Release
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version for pre-release and Git tag (e.g., 1.0.1 or 1.0.2-rc.1)'
+        description: 'Release version and Git tag (e.g., 1.0.0)'
         required: true
-        default: '1.0.1'
+        default: '1.0.0'
       version_code:
-        description: 'Android integer versionCode; must be higher than every previously released APK'
+        description: 'Android integer versionCode; use a value higher than the installed app (3 keeps the current v1.0.1-rc.2 install updatable)'
         required: true
-        default: '2'
+        default: '3'
 
 jobs:
   release:
@@ -113,7 +113,7 @@ jobs:
           mkdir -p release-artifacts
           cp app/build/outputs/apk/release/app-release.apk "release-artifacts/Dev.Cop-VPN-${{ env.TAG_NAME }}.apk"
 
-      - name: Create Tag & Publish GitHub Pre-Release
+      - name: Create Tag & Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -123,11 +123,11 @@ jobs:
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --clobber
-            gh release edit "$TAG" --prerelease --title "Dev.Cop VPN ${TAG} (Pre-Release)"
+            gh release edit "$TAG" --prerelease=false --latest --title "Dev.Cop VPN ${TAG}"
           else
             gh release create "$TAG" "$APK" \
               --target "${{ github.sha }}" \
-              --title "Dev.Cop VPN ${TAG} (Pre-Release)" \
-              --prerelease \
-              --generate-notes
+              --title "Dev.Cop VPN ${TAG}" \
+              --latest \
+              --notes "Initial release of Dev.Cop VPN: IETF MASQUE tunneling over HTTP/3 and HTTP/2, device-key registration, and endpoint scanning."
           fi
