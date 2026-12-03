@@ -47,16 +47,16 @@ If my projects have been useful to you, please support their maintenance and dev
 
 <h2 dir="rtl" align="right">&#x200F;پیوندها</h2>
 <ul dir="rtl" align="right">
-  <li dir="rtl" align="right">&#x200F;وب‌سایت پنل Dev.Cop: <a href="https://rezafkh.github.io/devcop-landing/"><bdi dir="ltr">rezafkh.github.io/devcop-landing</bdi></a></li>
-  <li dir="rtl" align="right">&#x200F;بات پنل Dev.Cop: <a href="https://t.me/dev_cop_panel_bot"><bdi dir="ltr">t.me/dev_cop_panel_bot</bdi></a></li>
-  <li dir="rtl" align="right">&#x200F;<a href="https://github.com/RezaFKH/Dev.Cop-VPN/releases">همهٔ انتشارها</a></li>
+  <li dir="rtl" align="right">&#x200F;وب‌سایت پنل <bdi dir="ltr">Dev.Cop</bdi>: <bdi dir="ltr"><a href="https://rezafkh.github.io/devcop-landing/" dir="ltr">rezafkh.github.io/devcop-landing</a></bdi></li>
+  <li dir="rtl" align="right">&#x200F;بات پنل <bdi dir="ltr">Dev.Cop</bdi>: <bdi dir="ltr"><a href="https://t.me/dev_cop_panel_bot" dir="ltr">t.me/dev_cop_panel_bot</a></bdi></li>
+  <li dir="rtl" align="right">&#x200F;<a href="https://github.com/RezaFKH/Dev.Cop-VPN/releases" dir="rtl">همهٔ انتشارها</a></li>
 </ul>
 
 <h2 dir="rtl" align="right">&#x200F;حمایت از توسعه</h2>
 <p dir="rtl" align="right">&#x200F;اگر پروژه های بنده مفید واقع شده، ما را در زمینه نگهداری و توسعه یاری کنید:</p>
 <ul dir="rtl" align="right">
-  <li dir="rtl" align="right">&#x200F;<bdi dir="ltr"><b>USDT (TRC20):</b></bdi> <code dir="ltr">TQ4wrKTEtTwVWhzR6Wqtq2c2uqmqiYcFch</code></li>
-  <li dir="rtl" align="right">&#x200F;<bdi dir="ltr"><b>Gram (TON):</b></bdi> <code dir="ltr">UQC_SaQepEKr3sUWmEpv869v9wROdwpRGD-i9JR9ceyULfYV</code></li>
-  <li dir="rtl" align="right">&#x200F;<bdi dir="ltr"><b>TON (TON):</b></bdi> <code dir="ltr">UQA-Ib-yGnwXX8N1ffJVlk4CPpc70sF6F1HCSJKxJxH6yQAu</code></li>
+  <li dir="rtl" align="right">&#x200F;تتر (شبکهٔ ترون): <code dir="ltr">TQ4wrKTEtTwVWhzR6Wqtq2c2uqmqiYcFch</code></li>
+  <li dir="rtl" align="right">&#x200F;گرام (شبکهٔ تون): <code dir="ltr">UQC_SaQepEKr3sUWmEpv869v9wROdwpRGD-i9JR9ceyULfYV</code></li>
+  <li dir="rtl" align="right">&#x200F;تون‌کوین (شبکهٔ تون): <code dir="ltr">UQA-Ib-yGnwXX8N1ffJVlk4CPpc70sF6F1HCSJKxJxH6yQAu</code></li>
 </ul>
 </div>
