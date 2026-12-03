@@ -29,29 +29,34 @@ If my projects have been useful to you, please support their maintenance and dev
 
 ---
 
-# Dev.Cop VPN
+<div dir="rtl" align="left">
+<h1>Dev.Cop VPN</h1>
 
-Dev.Cop VPN یک کلاینت VPN اندروید مبتنی بر IETF MASQUE (CONNECT-IP) است که ترافیک دستگاه را از طریق درگاه Cloudflare WARP و تونل HTTP/3 (QUIC) یا HTTP/2 (TLS) عبور می‌دهد. امکان انتخاب کشور یا شهر وجود ندارد و برنامه برای تغییر موقعیت جغرافیایی طراحی نشده است. گوشی جابه‌جا نمی‌شود، اما سایت‌ها ممکن است موقعیت را از IP خروجی تونل حدس بزنند؛ بنابراین نتیجهٔ مکان‌یابی و دسترسی به هر سایت به شبکه و سیاست همان سایت بستگی دارد.
+<p>Dev.Cop VPN یک کلاینت VPN اندروید مبتنی بر <bdi dir="ltr">IETF MASQUE (CONNECT-IP)</bdi> است که ترافیک دستگاه را از طریق درگاه <bdi dir="ltr">Cloudflare WARP</bdi> و تونل <bdi dir="ltr">HTTP/3 (QUIC)</bdi> یا <bdi dir="ltr">HTTP/2 (TLS)</bdi> عبور می‌دهد. امکان انتخاب کشور یا شهر وجود ندارد و برنامه برای تغییر موقعیت جغرافیایی طراحی نشده است. گوشی جابه‌جا نمی‌شود، اما سایت‌ها ممکن است موقعیت را از <bdi dir="ltr">IP</bdi> خروجی تونل حدس بزنند؛ بنابراین نتیجهٔ مکان‌یابی و دسترسی به هر سایت به شبکه و سیاست همان سایت بستگی دارد.</p>
 
-## شروع سریع
+<h2>شروع سریع</h2>
+<ol>
+  <li><a href="https://github.com/RezaFKH/Dev.Cop-VPN/releases/latest">آخرین <bdi dir="ltr">APK</bdi> را دریافت کنید</a>.</li>
+  <li>وارد بخش <b>کلیدها</b> شوید و <b>تولید جفت کلید جدید</b> را بزنید؛ تا پایان ثبت دستگاه صبر کنید.</li>
+  <li>وارد بخش <b>سرورها</b> شوید، <b>اسکن سرورها</b> را بزنید و یک سرور انتخاب کنید.</li>
+  <li>به <b>صفحه اصلی</b> برگردید، <b>اتصال</b> را بزنید و درخواست VPN اندروید را تأیید کنید.</li>
+</ol>
 
-1. [آخرین APK را دریافت کنید](https://github.com/RezaFKH/Dev.Cop-VPN/releases/latest).
-2. وارد بخش **کلیدها** شوید و **تولید جفت کلید جدید** را بزنید؛ تا پایان ثبت دستگاه صبر کنید.
-3. وارد بخش **سرورها** شوید، **اسکن سرورها** را بزنید و یک سرور انتخاب کنید.
-4. به **صفحه اصلی** برگردید، **اتصال** را بزنید و درخواست VPN اندروید را تأیید کنید.
+<h2>شبکه و ایمنی</h2>
+<p>هنگام اتصال، ترافیک دستگاه (<bdi dir="ltr">IPv4</bdi> و در صورت فعال‌بودن <bdi dir="ltr">IPv6</bdi>) از VPN عبور می‌کند؛ انتخاب جداگانهٔ برنامه‌ها فعلاً پشتیبانی نمی‌شود. دسترسی فقط به سایت‌های غیرتحریمی یا بدون محدودیت تضمین نمی‌شود و به شبکه و سیاست مقصد بستگی دارد. اسکن دستی ممکن است موقتاً از شبکه، پردازنده و باتری بیشتری استفاده کند. هنگام نصب <bdi dir="ltr">APK</bdi> خارج از <bdi dir="ltr">Google Play</bdi>، <bdi dir="ltr">Play Protect</bdi> ممکن است اسکن پیشنهاد کند؛ اسکن‌کردن توصیه می‌شود.</p>
 
-هنگام اتصال، ترافیک دستگاه (IPv4 و در صورت فعال‌بودن IPv6) از VPN عبور می‌کند؛ انتخاب جداگانهٔ برنامه‌ها فعلاً پشتیبانی نمی‌شود. دسترسی فقط به سایت‌های غیرتحریمی یا بدون محدودیت تضمین نمی‌شود و به شبکه و سیاست مقصد بستگی دارد. اسکن دستی ممکن است موقتاً از شبکه، پردازنده و باتری بیشتری استفاده کند. هنگام نصب APK خارج از Google Play، Play Protect ممکن است اسکن پیشنهاد کند؛ اسکن‌کردن توصیه می‌شود.
+<h2>پیوندها</h2>
+<ul>
+  <li>وب‌سایت پنل Dev.Cop: <a href="https://rezafkh.github.io/devcop-landing/"><bdi dir="ltr">rezafkh.github.io/devcop-landing</bdi></a></li>
+  <li>بات پنل Dev.Cop: <a href="https://t.me/dev_cop_panel_bot"><bdi dir="ltr">t.me/dev_cop_panel_bot</bdi></a></li>
+  <li><a href="https://github.com/RezaFKH/Dev.Cop-VPN/releases">همهٔ انتشارها</a></li>
+</ul>
 
-## پیوندها
-
-- وب‌سایت پنل Dev.Cop: [rezafkh.github.io/devcop-landing](https://rezafkh.github.io/devcop-landing/)
-- بات پنل Dev.Cop: [t.me/dev_cop_panel_bot](https://t.me/dev_cop_panel_bot)
-- [همهٔ انتشارها](https://github.com/RezaFKH/Dev.Cop-VPN/releases)
-
-## حمایت از توسعه
-
-اگر پروژه های بنده مفید واقع شده، ما را در زمینه نگهداری و توسعه یاری کنید:
-
-- **USDT (TRC20):** `TQ4wrKTEtTwVWhzR6Wqtq2c2uqmqiYcFch`
-- **Gram (TON):** `UQC_SaQepEKr3sUWmEpv869v9wROdwpRGD-i9JR9ceyULfYV`
-- **TON (TON):** `UQA-Ib-yGnwXX8N1ffJVlk4CPpc70sF6F1HCSJKxJxH6yQAu`
+<h2>حمایت از توسعه</h2>
+<p>اگر پروژه های بنده مفید واقع شده، ما را در زمینه نگهداری و توسعه یاری کنید:</p>
+<ul>
+  <li><bdi dir="ltr"><b>USDT (TRC20):</b></bdi> <code dir="ltr">TQ4wrKTEtTwVWhzR6Wqtq2c2uqmqiYcFch</code></li>
+  <li><bdi dir="ltr"><b>Gram (TON):</b></bdi> <code dir="ltr">UQC_SaQepEKr3sUWmEpv869v9wROdwpRGD-i9JR9ceyULfYV</code></li>
+  <li><bdi dir="ltr"><b>TON (TON):</b></bdi> <code dir="ltr">UQA-Ib-yGnwXX8N1ffJVlk4CPpc70sF6F1HCSJKxJxH6yQAu</code></li>
+</ul>
+</div>
