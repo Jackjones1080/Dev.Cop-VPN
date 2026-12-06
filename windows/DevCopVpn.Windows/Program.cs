@@ -29,6 +29,7 @@ internal sealed class MainForm : Form
     private string? tunnelGateway4;
     private string? tunnelGateway6;
     private int tunnelIndex = -1;
+    private int tunnelIndex6 = -1;
     private int physicalIndex4 = -1;
     private int physicalIndex6 = -1;
     private string? physicalGateway4;
@@ -172,6 +173,7 @@ internal sealed class MainForm : Form
             }
             if (tun == null) throw new InvalidOperationException("رابط Wintun ایجاد نشد. خروجی موتور را در گزارش ببین.");
             tunnelIndex = tun.GetIPProperties().GetIPv4Properties()?.Index ?? -1;
+            tunnelIndex6 = tun.GetIPProperties().GetIPv6Properties()?.Index ?? -1;
             tunnelGateway4 = tun.GetIPProperties().GatewayAddresses.FirstOrDefault(g => g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)?.Address.ToString();
             tunnelGateway6 = tun.GetIPProperties().GatewayAddresses.FirstOrDefault(g => g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 && !g.Address.IsIPv6LinkLocal)?.Address.ToString();
             if (tunnelIndex < 0 || (tunnelGateway4 == null && tunnelGateway6 == null))
@@ -193,7 +195,7 @@ internal sealed class MainForm : Form
             if (tunnelGateway4 != null)
                 await RouteAsync("ADD", "0.0.0.0", "MASK 0.0.0.0 " + tunnelGateway4 + " METRIC 1 IF " + tunnelIndex);
             if (tunnelGateway6 != null)
-                await RouteAsync("ADD", "::/0", tunnelGateway6 + " IF " + (tun.GetIPProperties().GetIPv6Properties()?.Index ?? tunnelIndex));
+                await RouteAsync("ADD", "::/0", tunnelGateway6 + " IF " + (tunnelIndex6 > 0 ? tunnelIndex6 : tunnelIndex));
 
             connected = true;
             SetStatus("متصل به MASQUE", Color.SeaGreen, "تونل Wintun فعال شد. برای قطع اتصال از دکمه قرمز استفاده کن.");
@@ -248,8 +250,8 @@ internal sealed class MainForm : Form
         }
         if (tunnelGateway4 != null && tunnelIndex > 0)
             await TryDelete("0.0.0.0", "MASK 0.0.0.0 " + tunnelGateway4 + " IF " + tunnelIndex);
-        if (tunnelGateway6 != null && tunnelIndex > 0)
-            await TryDelete("::/0", tunnelGateway6 + " IF " + tunnelIndex);
+        if (tunnelGateway6 != null && (tunnelIndex6 > 0 || tunnelIndex > 0))
+            await TryDelete("::/0", tunnelGateway6 + " IF " + (tunnelIndex6 > 0 ? tunnelIndex6 : tunnelIndex));
         if (endpoint4 != null && physicalGateway4 != null && physicalIndex4 > 0)
             await TryDelete(endpoint4, "MASK 255.255.255.255 " + physicalGateway4 + " IF " + physicalIndex4);
         if (endpoint6 != null && physicalGateway6 != null && physicalIndex6 > 0)
