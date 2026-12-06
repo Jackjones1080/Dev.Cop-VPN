@@ -69,7 +69,7 @@ internal sealed class MainForm : Form
         connect.Click += async (_, _) => await ConnectAsync();
         disconnect.Click += async (_, _) => await DisconnectAsync();
         Shown += (_, _) => RefreshState();
-        FormClosing += (_, _) => CleanupRoutes();
+        FormClosing += async (_, _) => await DisconnectAsync();
     }
 
     private void RefreshState()
@@ -165,10 +165,18 @@ internal sealed class MainForm : Form
             if (tunnelIndex < 0 || (tunnelGateway4 == null && tunnelGateway6 == null))
                 throw new InvalidOperationException("درگاه رابط تونل دریافت نشد؛ برای جلوگیری از قطع اینترنت، مسیر پیش‌فرض اضافه نشد.");
 
-            if (endpoint4 != null && physicalGateway4 != null && physicalIndex4 > 0)
+            if (endpoint4 != null)
+            {
+                if (physicalGateway4 == null || physicalIndex4 < 1)
+                    throw new InvalidOperationException("مسیر مستقیم به سرور MASQUE از کارت شبکه اصلی IPv4 قابل ایجاد نیست.");
                 await RouteAsync("ADD", endpoint4, "MASK 255.255.255.255 " + physicalGateway4 + " METRIC 1 IF " + physicalIndex4);
-            if (endpoint6 != null && physicalGateway6 != null && physicalIndex6 > 0)
-                await RouteAsync("ADD", endpoint6, physicalGateway6 + " METRIC 1 IF " + physicalIndex6);
+            }
+            if (endpoint6 != null)
+            {
+                if (physicalGateway6 == null || physicalIndex6 < 1)
+                    throw new InvalidOperationException("مسیر مستقیم IPv6 به سرور MASQUE قابل ایجاد نیست.");
+                await RouteAsync("ADD", endpoint6 + "/128", physicalGateway6 + " METRIC 1 IF " + physicalIndex6);
+            }
 
             if (tunnelGateway4 != null)
                 await RouteAsync("ADD", "0.0.0.0", "MASK 0.0.0.0 " + tunnelGateway4 + " METRIC 1 IF " + tunnelIndex);
@@ -182,7 +190,7 @@ internal sealed class MainForm : Form
         catch (Exception ex)
         {
             AddLog("ERROR: " + ex.Message);
-            CleanupRoutes();
+            await CleanupRoutesAsync();
             SetStatus("اتصال ناموفق", Color.Firebrick, ex.Message);
             MessageBox.Show(this, ex.Message, "خطا در اتصال");
         }
@@ -205,7 +213,7 @@ internal sealed class MainForm : Form
 
     private async Task DisconnectAsync()
     {
-        CleanupRoutes();
+        await CleanupRoutesAsync();
         if (tunnel is { HasExited: false })
         {
             try { tunnel.Kill(true); await tunnel.WaitForExitAsync(); } catch { }
@@ -216,19 +224,19 @@ internal sealed class MainForm : Form
         RefreshState();
     }
 
-    private void CleanupRoutes()
+    private async Task CleanupRoutesAsync()
     {
         try
         {
             if (tunnelGateway4 != null && tunnelIndex > 0)
-                _ = RouteAsync("DELETE", "0.0.0.0", "MASK 0.0.0.0 " + tunnelGateway4 + " IF " + tunnelIndex);
+                await RouteAsync("DELETE", "0.0.0.0", "MASK 0.0.0.0 " + tunnelGateway4 + " IF " + tunnelIndex);
             if (tunnelGateway6 != null && tunnelIndex > 0)
-                _ = RouteAsync("DELETE", "::/0", tunnelGateway6 + " IF " + tunnelIndex);
+                await RouteAsync("DELETE", "::/0", tunnelGateway6 + " IF " + tunnelIndex);
             if (endpoint4 != null && physicalGateway4 != null && physicalIndex4 > 0)
-                _ = RouteAsync("DELETE", endpoint4, "MASK 255.255.255.255 " + physicalGateway4 + " IF " + physicalIndex4);
+                await RouteAsync("DELETE", endpoint4, "MASK 255.255.255.255 " + physicalGateway4 + " IF " + physicalIndex4);
             if (endpoint6 != null && physicalGateway6 != null && physicalIndex6 > 0)
-                _ = RouteAsync("DELETE", endpoint6, physicalGateway6 + " IF " + physicalIndex6);
+                await RouteAsync("DELETE", endpoint6 + "/128", physicalGateway6 + " IF " + physicalIndex6);
         }
-        catch { }
+        catch (Exception ex) { AddLog("Route cleanup: " + ex.Message); }
     }
 }
