@@ -76,7 +76,15 @@ internal sealed class MainForm : Form
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Cloudflare", "Cloudflare WARP", "warp-cli.exe"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Cloudflare", "Cloudflare WARP", "warp-cli.exe")
         };
-        return candidates.FirstOrDefault(File.Exists);
+        var direct = candidates.FirstOrDefault(File.Exists);
+        if (direct is not null) return direct;
+        var pathEntries = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        foreach (var entry in pathEntries)
+        {
+            var candidate = Path.Combine(entry.Trim('"'), "warp-cli.exe");
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
     }
 
     private async Task<(int Code, string Output)> Execute(string args)
@@ -127,7 +135,13 @@ internal sealed class MainForm : Form
             var result = await Execute("status");
             AddLog("$ warp-cli status" + Environment.NewLine + result.Output);
             var text = result.Output.ToLowerInvariant();
-            if (text.Contains("connected"))
+            if (text.Contains("disconnected"))
+            {
+                status.Text = "قطع";
+                status.ForeColor = Color.Firebrick;
+                detail.Text = "تونل WARP در حال حاضر قطع است.";
+            }
+            else if (text.Contains("connected"))
             {
                 status.Text = "متصل";
                 status.ForeColor = Color.ForestGreen;
