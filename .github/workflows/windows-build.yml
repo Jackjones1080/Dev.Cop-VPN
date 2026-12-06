@@ -1,0 +1,35 @@
+name: Windows client build
+
+on:
+  push:
+    branches: [windows-client-port]
+    tags: ['windows-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish self-contained Windows x64 app
+        run: dotnet publish windows/DevCopVpn.Windows/DevCopVpn.Windows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
+      - name: Package
+        run: Compress-Archive -Path publish/* -DestinationPath Dev.Cop-VPN-Windows-x64.zip -Force
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dev.Cop-VPN-Windows-x64
+          path: Dev.Cop-VPN-Windows-x64.zip
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/windows-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Dev.Cop-VPN-Windows-x64.zip
