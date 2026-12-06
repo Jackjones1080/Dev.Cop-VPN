@@ -143,6 +143,10 @@ internal sealed class MainForm : Form
             endpoint4 = GetString(cfg, "endpoint_v4");
             endpoint6 = GetString(cfg, "endpoint_v6");
             if (endpoint4 == null && endpoint6 == null) throw new InvalidOperationException("آدرس سرور در config.json وجود ندارد.");
+            if (endpoint4 != null && (!IPAddress.TryParse(endpoint4, out var parsed4) || parsed4.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork))
+                throw new InvalidOperationException("آدرس IPv4 سرور در config.json معتبر نیست.");
+            if (endpoint6 != null && (!IPAddress.TryParse(endpoint6, out var parsed6) || parsed6.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6))
+                throw new InvalidOperationException("آدرس IPv6 سرور در config.json معتبر نیست.");
 
             var physical = NetworkInterface.GetAllNetworkInterfaces()
                 .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback && !n.Name.Contains("usque", StringComparison.OrdinalIgnoreCase))
