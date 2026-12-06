@@ -31,7 +31,7 @@ jobs:
           if ($actual -ne '07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51') { throw "Wintun checksum mismatch: $actual" }
           Expand-Archive wintun.zip -DestinationPath wintun-unpacked -Force
           Copy-Item wintun-unpacked/wintun/bin/amd64/wintun.dll runtime/wintun.dll
-          Invoke-WebRequest 'https://raw.githubusercontent.com/Diniboy1123/usque/main/LICENSE' -OutFile runtime/USQUE-LICENSE.txt
+          Invoke-WebRequest 'https://raw.githubusercontent.com/Diniboy1123/usque/main/LICENSE.md' -OutFile runtime/USQUE-LICENSE.md
           if (-not (Test-Path runtime/USQUE-LICENSE.txt)) { throw 'usque license missing' }
       - name: Publish application
         run: dotnet publish windows/DevCopVpn.Windows/DevCopVpn.Windows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
