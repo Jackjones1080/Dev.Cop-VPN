@@ -1,0 +1,2 @@
+Windows build trigger.
+The Windows client is published by .github/workflows/windows-build.yml.
