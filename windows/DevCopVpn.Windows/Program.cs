@@ -34,6 +34,7 @@ internal sealed class MainForm : Form
     private string? physicalGateway4;
     private string? physicalGateway6;
     private bool connected;
+    private bool closing;
 
     private string BaseDir => AppContext.BaseDirectory;
     private string Engine => Path.Combine(BaseDir, "usque.exe");
@@ -69,7 +70,14 @@ internal sealed class MainForm : Form
         connect.Click += async (_, _) => await ConnectAsync();
         disconnect.Click += async (_, _) => await DisconnectAsync();
         Shown += (_, _) => RefreshState();
-        FormClosing += async (_, _) => await DisconnectAsync();
+        FormClosing += async (_, e) =>
+        {
+            if (closing) return;
+            e.Cancel = true;
+            closing = true;
+            await DisconnectAsync();
+            BeginInvoke(Close);
+        };
     }
 
     private void RefreshState()
@@ -191,6 +199,9 @@ internal sealed class MainForm : Form
         {
             AddLog("ERROR: " + ex.Message);
             await CleanupRoutesAsync();
+            if (tunnel is { HasExited: false }) { try { tunnel.Kill(true); } catch { } }
+            tunnel?.Dispose(); tunnel = null;
+            connected = false;
             SetStatus("اتصال ناموفق", Color.Firebrick, ex.Message);
             MessageBox.Show(this, ex.Message, "خطا در اتصال");
         }
@@ -226,17 +237,18 @@ internal sealed class MainForm : Form
 
     private async Task CleanupRoutesAsync()
     {
-        try
+        async Task TryDelete(string destination, string arguments)
         {
-            if (tunnelGateway4 != null && tunnelIndex > 0)
-                await RouteAsync("DELETE", "0.0.0.0", "MASK 0.0.0.0 " + tunnelGateway4 + " IF " + tunnelIndex);
-            if (tunnelGateway6 != null && tunnelIndex > 0)
-                await RouteAsync("DELETE", "::/0", tunnelGateway6 + " IF " + tunnelIndex);
-            if (endpoint4 != null && physicalGateway4 != null && physicalIndex4 > 0)
-                await RouteAsync("DELETE", endpoint4, "MASK 255.255.255.255 " + physicalGateway4 + " IF " + physicalIndex4);
-            if (endpoint6 != null && physicalGateway6 != null && physicalIndex6 > 0)
-                await RouteAsync("DELETE", endpoint6 + "/128", physicalGateway6 + " IF " + physicalIndex6);
+            try { await RouteAsync("DELETE", destination, arguments); }
+            catch (Exception ex) { AddLog("Route cleanup: " + ex.Message); }
         }
-        catch (Exception ex) { AddLog("Route cleanup: " + ex.Message); }
+        if (tunnelGateway4 != null && tunnelIndex > 0)
+            await TryDelete("0.0.0.0", "MASK 0.0.0.0 " + tunnelGateway4 + " IF " + tunnelIndex);
+        if (tunnelGateway6 != null && tunnelIndex > 0)
+            await TryDelete("::/0", tunnelGateway6 + " IF " + tunnelIndex);
+        if (endpoint4 != null && physicalGateway4 != null && physicalIndex4 > 0)
+            await TryDelete(endpoint4, "MASK 255.255.255.255 " + physicalGateway4 + " IF " + physicalIndex4);
+        if (endpoint6 != null && physicalGateway6 != null && physicalIndex6 > 0)
+            await TryDelete(endpoint6 + "/128", physicalGateway6 + " IF " + physicalIndex6);
     }
 }
