@@ -1,35 +1,46 @@
-name: Windows client build
+name: Windows native MASQUE build
 
 on:
   push:
-    branches: [windows-client-port]
-    tags: ['windows-v*']
+    branches: [windows-masque-native]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: windows-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - name: Publish self-contained Windows x64 app
+      - name: Download usque and Wintun
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force runtime | Out-Null
+          Invoke-WebRequest 'https://github.com/Diniboy1123/usque/releases/download/v4.2.1/usque_4.2.1_windows_amd64.zip' -OutFile usque.zip
+          Expand-Archive usque.zip -DestinationPath usque-unpacked -Force
+          $engine = Get-ChildItem usque-unpacked -Filter usque.exe -Recurse | Select-Object -First 1
+          if (-not $engine) { throw 'usque.exe missing from upstream archive' }
+          Copy-Item $engine.FullName runtime/usque.exe
+          Invoke-WebRequest 'https://www.wintun.net/builds/wintun-0.14.1.zip' -OutFile wintun.zip
+          $actual = (Get-FileHash wintun.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne '07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51') { throw "Wintun checksum mismatch: $actual" }
+          Expand-Archive wintun.zip -DestinationPath wintun-unpacked -Force
+          Copy-Item wintun-unpacked/wintun/bin/amd64/wintun.dll runtime/wintun.dll
+          Invoke-WebRequest 'https://raw.githubusercontent.com/Diniboy1123/usque/main/LICENSE' -OutFile runtime/USQUE-LICENSE.txt
+          if (-not (Test-Path runtime/USQUE-LICENSE.txt)) { throw 'usque license missing' }
+      - name: Publish application
         run: dotnet publish windows/DevCopVpn.Windows/DevCopVpn.Windows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
-      - name: Package
-        run: Compress-Archive -Path publish/* -DestinationPath Dev.Cop-VPN-Windows-x64.zip -Force
-      - name: Upload build artifact
-        uses: actions/upload-artifact@v4
+      - name: Assemble package
+        shell: pwsh
+        run: |
+          Copy-Item runtime/* publish/
+          Compress-Archive -Path publish/* -DestinationPath Dev.Cop-VPN-Windows-x64.zip -Force
+      - uses: actions/upload-artifact@v4
         with:
           name: Dev.Cop-VPN-Windows-x64
           path: Dev.Cop-VPN-Windows-x64.zip
-      - name: Publish GitHub release
-        if: startsWith(github.ref, 'refs/tags/windows-v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: Dev.Cop-VPN-Windows-x64.zip
