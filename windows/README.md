@@ -1,23 +1,27 @@
-# Dev.Cop-VPN for Windows
+# Dev.Cop-VPN for Windows (native MASQUE prototype)
 
-This is a Windows desktop control application for the official Cloudflare WARP client. It does **not** reimplement the Android MASQUE engine and does not redistribute Cloudflare binaries.
+This Windows client uses the open-source **usque** MASQUE CONNECT-IP engine as a separate process and Wintun as the Windows Layer-3 adapter. It does **not** call the official Cloudflare WARP GUI or `warp-cli`.
 
-## Requirements
-- Windows 10/11 x64.
-- Official Cloudflare WARP for Windows installed from https://developers.cloudflare.com/warp-client/get-started/windows/
-- .NET 8 is bundled in the published self-contained build.
+## Important implementation note
+
+The Android app's Kotlin/Kwik implementation has not yet been directly ported to .NET/C#. This Windows prototype uses the same Cloudflare MASQUE CONNECT-IP protocol family and its own engine implementation (usque), not byte-for-byte identical Android source. HTTP/3 and HTTP/2 capabilities depend on the bundled engine/configuration.
+
+## Included runtime
+
+- usque Windows amd64 release binary (upstream release v4.2.1).
+- Wintun 0.14.1 amd64 DLL, downloaded from the official Wintun distribution and SHA-256 verified.
+- Dev.Cop-VPN WinForms front end.
+- First-run device registration and native TUN launch.
+- Best-effort endpoint host route and IPv4/IPv6 default route setup.
 
 ## Use
-1. Install the official Cloudflare WARP client.
-2. Complete its first-run onboarding/registration in the official app if prompted.
-3. Launch Dev.Cop-VPN and use Connect / Disconnect.
-4. The app invokes the installed `warp-cli.exe`; WARP itself creates and manages the system tunnel.
 
-The app intentionally does not request administrator privileges. If the WARP client is managed by an organization or its switch is locked, its policy may prevent these commands.
+Run Dev.Cop-VPN as Administrator. On first launch press **ثبت‌نام اولیه** once. After a successful registration, press **اتصال VPN**. Press **قطع اتصال** to stop the tunnel.
 
-## Build locally
-```powershell
-dotnet publish .\DevCopVpn.Windows\DevCopVpn.Windows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o .\publish
-```
+This is an experimental Windows port. Do not rely on it as a tested production VPN until the build and full traffic, DNS, IPv4, IPv6, reconnect and crash-cleanup tests pass on a real Windows machine. If route setup fails, the app stops rather than claiming that the VPN is connected.
 
-The GitHub Actions workflow builds a ZIP artifact for Windows x64 on every push to this branch and creates a downloadable release when a `windows-v*` tag is pushed.
+## Build
+
+The GitHub Actions workflow downloads and verifies the upstream runtime dependencies, publishes a self-contained .NET 8 x64 executable and packages the runtime beside it. Upstream projects and licenses:
+- usque: https://github.com/Diniboy1123/usque
+- Wintun: https://www.wintun.net/
