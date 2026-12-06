@@ -1,7 +1,7 @@
 using System.Diagnostics;
-using System.Drawing;
-using System.Security.Principal;
-using System.Text;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Text.Json;
 
 namespace DevCopVpn.Windows;
 
@@ -17,162 +17,218 @@ internal static class Program
 
 internal sealed class MainForm : Form
 {
-    private readonly Label status = new() { AutoSize = true, Font = new Font("Segoe UI", 13, FontStyle.Bold), ForeColor = Color.DarkOrange, Text = "در حال بررسی وضعیت..." };
-    private readonly Label detail = new() { AutoSize = true, MaximumSize = new Size(480, 0), Text = "برای اتصال، Cloudflare WARP باید روی ویندوز نصب باشد." };
-    private readonly Button connect = new() { Text = "اتصال", Width = 145, Height = 48, BackColor = Color.FromArgb(30, 130, 90), ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
-    private readonly Button disconnect = new() { Text = "قطع اتصال", Width = 145, Height = 48, BackColor = Color.FromArgb(170, 65, 65), ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
-    private readonly Button refresh = new() { Text = "بررسی مجدد", Width = 145, Height = 38 };
-    private readonly Button openWarp = new() { Text = "باز کردن Cloudflare WARP", Width = 300, Height = 38 };
-    private readonly LinkLabel install = new() { AutoSize = true, Text = "دریافت نسخه رسمی Cloudflare WARP برای ویندوز" };
+    private readonly Label status = new() { AutoSize = true, Font = new Font("Segoe UI", 14, FontStyle.Bold), ForeColor = Color.DarkOrange, Text = "آماده اتصال" };
+    private readonly Label detail = new() { AutoSize = true, MaximumSize = new Size(490, 0), Text = "موتور مستقل MASQUE با تونل Wintun؛ برای اتصال اول باید ثبت‌نام انجام شود." };
+    private readonly Button register = new() { Text = "ثبت‌نام اولیه", Width = 140, Height = 42 };
+    private readonly Button connect = new() { Text = "اتصال VPN", Width = 140, Height = 48, BackColor = Color.FromArgb(30, 130, 90), ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+    private readonly Button disconnect = new() { Text = "قطع اتصال", Width = 140, Height = 48, BackColor = Color.FromArgb(170, 65, 65), ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
     private readonly TextBox log = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, BackColor = Color.FromArgb(247, 248, 250) };
-    private string? cliPath;
+    private Process? tunnel;
+    private string? endpoint4;
+    private string? endpoint6;
+    private string? tunnelGateway4;
+    private string? tunnelGateway6;
+    private int tunnelIndex = -1;
+    private int physicalIndex4 = -1;
+    private int physicalIndex6 = -1;
+    private string? physicalGateway4;
+    private string? physicalGateway6;
+    private bool connected;
+
+    private string BaseDir => AppContext.BaseDirectory;
+    private string Engine => Path.Combine(BaseDir, "usque.exe");
+    private string Config => Path.Combine(BaseDir, "config.json");
 
     public MainForm()
     {
         Text = "Dev.Cop-VPN";
-        MinimumSize = new Size(560, 520);
-        Size = new Size(620, 620);
+        MinimumSize = new Size(560, 500);
+        Size = new Size(640, 590);
         StartPosition = FormStartPosition.CenterScreen;
         RightToLeft = RightToLeft.Yes;
         RightToLeftLayout = true;
         BackColor = Color.White;
 
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount = 1, RowCount = 7 };
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount = 1, RowCount = 5 };
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Controls.Add(root);
-
-        var heading = new Label { Text = "Dev.Cop-VPN", AutoSize = true, Font = new Font("Segoe UI", 24, FontStyle.Bold), ForeColor = Color.FromArgb(35, 55, 85) };
-        root.Controls.Add(heading);
-        root.Controls.Add(new Label { Text = "کلاینت ویندوزی با استفاده از موتور رسمی Cloudflare WARP", AutoSize = true, ForeColor = Color.DimGray, Padding = new Padding(0, 0, 0, 18) });
+        root.Controls.Add(new Label { Text = "Dev.Cop-VPN", AutoSize = true, Font = new Font("Segoe UI", 25, FontStyle.Bold), ForeColor = Color.FromArgb(35, 55, 85) });
+        root.Controls.Add(new Label { Text = "Windows • Cloudflare MASQUE • HTTP/3 / HTTP/2 • Wintun", AutoSize = true, ForeColor = Color.DimGray, Padding = new Padding(0, 0, 0, 16) });
         root.Controls.Add(status);
         root.Controls.Add(detail);
-
-        var actions = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(0, 18, 0, 8), WrapContents = true };
-        actions.Controls.Add(connect); actions.Controls.Add(disconnect); actions.Controls.Add(refresh);
+        var actions = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(0, 16, 0, 12), WrapContents = true };
+        actions.Controls.Add(register); actions.Controls.Add(connect); actions.Controls.Add(disconnect);
         root.Controls.Add(actions);
-        var links = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(0, 4, 0, 14) };
-        links.Controls.Add(openWarp); links.Controls.Add(install);
-        root.Controls.Add(links);
         root.Controls.Add(log);
 
-        connect.Click += async (_, _) => await RunAction("connect");
-        disconnect.Click += async (_, _) => await RunAction("disconnect");
-        refresh.Click += async (_, _) => await RefreshStatus();
-        openWarp.Click += (_, _) => OpenWarp();
-        install.LinkClicked += (_, _) => Process.Start(new ProcessStartInfo("https://developers.cloudflare.com/warp-client/get-started/windows/") { UseShellExecute = true });
-        Shown += async (_, _) => await RefreshStatus();
+        register.Click += async (_, _) => await RegisterAsync();
+        connect.Click += async (_, _) => await ConnectAsync();
+        disconnect.Click += async (_, _) => await DisconnectAsync();
+        Shown += (_, _) => RefreshState();
+        FormClosing += (_, _) => CleanupRoutes();
     }
 
-    private string? FindCli()
+    private void RefreshState()
     {
-        var candidates = new[]
+        var ready = File.Exists(Engine) && File.Exists(Path.Combine(BaseDir, "wintun.dll"));
+        var registered = File.Exists(Config);
+        detail.Text = !ready ? "فایل موتور یا Wintun پیدا نشد. بسته نصب ناقص است."
+            : registered ? "حساب MASQUE ثبت شده است. برای ایجاد تونل اتصال را بزن."
+            : "برای شروع، ثبت‌نام اولیه را انجام بده.";
+        register.Enabled = ready && !registered && !connected;
+        connect.Enabled = ready && registered && !connected;
+        disconnect.Enabled = connected;
+    }
+
+    private void SetStatus(string text, Color color, string? info = null)
+    {
+        status.Text = text; status.ForeColor = color;
+        if (info != null) detail.Text = info;
+        RefreshState();
+    }
+
+    private void AddLog(string line)
+    {
+        if (InvokeRequired) { BeginInvoke(() => AddLog(line)); return; }
+        log.AppendText($"[{DateTime.Now:HH:mm:ss}] {line}{Environment.NewLine}");
+    }
+
+    private async Task<(int ExitCode, string Output)> RunEngineAsync(string args, int timeoutSeconds = 180)
+    {
+        var psi = new ProcessStartInfo(Engine, args) { WorkingDirectory = BaseDir, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        using var p = new Process { StartInfo = psi };
+        var output = new System.Text.StringBuilder();
+        p.OutputDataReceived += (_, e) => { if (e.Data != null) AddLog(e.Data); };
+        p.ErrorDataReceived += (_, e) => { if (e.Data != null) AddLog(e.Data); };
+        p.Start(); p.BeginOutputReadLine(); p.BeginErrorReadLine();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
+        try { await p.WaitForExitAsync(cts.Token); }
+        catch (OperationCanceledException) { try { p.Kill(true); } catch { } return (-1, "مهلت اجرای موتور تمام شد."); }
+        return (p.ExitCode, output.ToString());
+    }
+
+    private async Task RegisterAsync()
+    {
+        if (!File.Exists(Engine)) { MessageBox.Show(this, "موتور usque پیدا نشد."); return; }
+        register.Enabled = false;
+        SetStatus("در حال ثبت‌نام...", Color.DarkOrange, "در حال ساخت حساب و کلید دستگاه در سرویس Cloudflare.");
+        var result = await RunEngineAsync("register", 240);
+        if (result.ExitCode == 0 && File.Exists(Config))
         {
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Cloudflare", "Cloudflare WARP", "warp-cli.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Cloudflare", "Cloudflare WARP", "warp-cli.exe")
-        };
-        var direct = candidates.FirstOrDefault(File.Exists);
-        if (direct is not null) return direct;
-        var pathEntries = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
-        foreach (var entry in pathEntries)
-        {
-            var candidate = Path.Combine(entry.Trim('"'), "warp-cli.exe");
-            if (File.Exists(candidate)) return candidate;
+            SetStatus("ثبت‌نام انجام شد", Color.SeaGreen, "حساب ثبت شد. حالا می‌توانی اتصال VPN را شروع کنی.");
+            MessageBox.Show(this, "ثبت‌نام با موفقیت انجام شد.", "Dev.Cop-VPN");
         }
-        return null;
+        else SetStatus("ثبت‌نام ناموفق بود", Color.Firebrick, "اتصال اینترنت یا محدودیت ثبت‌نام سرویس را بررسی کن.");
+        RefreshState();
     }
 
-    private async Task<(int Code, string Output)> Execute(string args)
+    private async Task ConnectAsync()
     {
-        cliPath = FindCli();
-        if (cliPath is null) return (-1, "برنامه warp-cli پیدا نشد. ابتدا Cloudflare WARP رسمی را نصب کنید.");
-        var psi = new ProcessStartInfo(cliPath, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        using var process = new Process { StartInfo = psi };
-        var output = new StringBuilder();
-        process.Start();
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
-        output.Append(await stdout);
-        output.Append(await stderr);
-        return (process.ExitCode, output.ToString().Trim());
-    }
-
-    private async Task RunAction(string command)
-    {
-        SetBusy(true);
+        if (connected || !File.Exists(Config)) return;
         try
         {
-            var result = await Execute(command);
-            AddLog("$ warp-cli " + command + Environment.NewLine + result.Output);
-            if (result.Code != 0) MessageBox.Show(this, result.Output, "خطا در اجرای فرمان", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            await RefreshStatus();
+            var cfg = JsonDocument.Parse(await File.ReadAllTextAsync(Config)).RootElement;
+            endpoint4 = GetString(cfg, "endpoint_v4");
+            endpoint6 = GetString(cfg, "endpoint_v6");
+            if (endpoint4 == null && endpoint6 == null) throw new InvalidOperationException("آدرس سرور در config.json وجود ندارد.");
+
+            var physical = NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback && !n.Name.Contains("usque", StringComparison.OrdinalIgnoreCase))
+                .Select(n => new { Adapter = n, Props = n.GetIPProperties() })
+                .Select(x => new { x.Adapter, IPv4 = x.Props.GatewayAddresses.FirstOrDefault(g => g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)?.Address, IPv6 = x.Props.GatewayAddresses.FirstOrDefault(g => g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 && !g.Address.IsIPv6LinkLocal)?.Address })
+                .FirstOrDefault(x => x.IPv4 != null || x.IPv6 != null);
+            if (physical == null) throw new InvalidOperationException("درگاه اینترنت اصلی پیدا نشد.");
+            if (physical.IPv4 != null) { physicalGateway4 = physical.IPv4.ToString(); physicalIndex4 = physical.Adapter.GetIPProperties().GetIPv4Properties()?.Index ?? -1; }
+            if (physical.IPv6 != null) { physicalGateway6 = physical.IPv6.ToString(); physicalIndex6 = physical.Adapter.GetIPProperties().GetIPv6Properties()?.Index ?? -1; }
+
+            SetStatus("در حال ایجاد تونل...", Color.DarkOrange, "در حال راه‌اندازی موتور MASQUE و رابط Wintun.");
+            tunnel = new Process { StartInfo = new ProcessStartInfo(Engine, "nativetun") { WorkingDirectory = BaseDir, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true } };
+            tunnel.OutputDataReceived += (_, e) => { if (e.Data != null) AddLog(e.Data); };
+            tunnel.ErrorDataReceived += (_, e) => { if (e.Data != null) AddLog(e.Data); };
+            tunnel.Start(); tunnel.BeginOutputReadLine(); tunnel.BeginErrorReadLine();
+
+            NetworkInterface? tun = null;
+            for (var i = 0; i < 40 && tunnel is { HasExited: false }; i++)
+            {
+                tun = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(n => n.OperationalStatus == OperationalStatus.Up && n.Name.Contains("usque", StringComparison.OrdinalIgnoreCase));
+                if (tun != null) break;
+                await Task.Delay(500);
+            }
+            if (tun == null) throw new InvalidOperationException("رابط Wintun ایجاد نشد. خروجی موتور را در گزارش ببین.");
+            tunnelIndex = tun.GetIPProperties().GetIPv4Properties()?.Index ?? -1;
+            tunnelGateway4 = tun.GetIPProperties().GatewayAddresses.FirstOrDefault(g => g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)?.Address.ToString();
+            tunnelGateway6 = tun.GetIPProperties().GatewayAddresses.FirstOrDefault(g => g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 && !g.Address.IsIPv6LinkLocal)?.Address.ToString();
+            if (tunnelIndex < 0 || (tunnelGateway4 == null && tunnelGateway6 == null))
+                throw new InvalidOperationException("درگاه رابط تونل دریافت نشد؛ برای جلوگیری از قطع اینترنت، مسیر پیش‌فرض اضافه نشد.");
+
+            if (endpoint4 != null && physicalGateway4 != null && physicalIndex4 > 0)
+                await RouteAsync("ADD", endpoint4, "MASK 255.255.255.255 " + physicalGateway4 + " METRIC 1 IF " + physicalIndex4);
+            if (endpoint6 != null && physicalGateway6 != null && physicalIndex6 > 0)
+                await RouteAsync("ADD", endpoint6, physicalGateway6 + " METRIC 1 IF " + physicalIndex6);
+
+            if (tunnelGateway4 != null)
+                await RouteAsync("ADD", "0.0.0.0", "MASK 0.0.0.0 " + tunnelGateway4 + " METRIC 1 IF " + tunnelIndex);
+            if (tunnelGateway6 != null)
+                await RouteAsync("ADD", "::/0", tunnelGateway6 + " IF " + (tun.GetIPProperties().GetIPv6Properties()?.Index ?? tunnelIndex));
+
+            connected = true;
+            SetStatus("متصل به MASQUE", Color.SeaGreen, "تونل Wintun فعال شد. برای قطع اتصال از دکمه قرمز استفاده کن.");
+            AddLog("Full-tunnel routes installed.");
         }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "خطا"); }
-        finally { SetBusy(false); }
+        catch (Exception ex)
+        {
+            AddLog("ERROR: " + ex.Message);
+            CleanupRoutes();
+            SetStatus("اتصال ناموفق", Color.Firebrick, ex.Message);
+            MessageBox.Show(this, ex.Message, "خطا در اتصال");
+        }
+        RefreshState();
     }
 
-    private async Task RefreshStatus()
+    private static string? GetString(JsonElement root, string key) =>
+        root.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private async Task RouteAsync(string verb, string destination, string arguments)
     {
-        SetBusy(true);
+        var psi = new ProcessStartInfo("route.exe", $"{verb} {destination} {arguments}") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("route.exe اجرا نشد.");
+        var stdout = await p.StandardOutput.ReadToEndAsync();
+        var stderr = await p.StandardError.ReadToEndAsync();
+        await p.WaitForExitAsync();
+        AddLog($"route {verb} {destination}: {(stdout + stderr).Trim()}");
+        if (p.ExitCode != 0) throw new InvalidOperationException("تنظیم مسیر شبکه ناموفق بود: " + (stdout + stderr));
+    }
+
+    private async Task DisconnectAsync()
+    {
+        CleanupRoutes();
+        if (tunnel is { HasExited: false })
+        {
+            try { tunnel.Kill(true); await tunnel.WaitForExitAsync(); } catch { }
+        }
+        tunnel?.Dispose(); tunnel = null;
+        connected = false;
+        SetStatus("قطع اتصال", Color.DimGray, "تونل بسته شد.");
+        RefreshState();
+    }
+
+    private void CleanupRoutes()
+    {
         try
         {
-            if (FindCli() is null)
-            {
-                status.Text = "WARP نصب نیست";
-                status.ForeColor = Color.DarkOrange;
-                detail.Text = "برای کارکرد VPN، ابتدا نسخه رسمی Cloudflare WARP را نصب کنید. سپس این برنامه می‌تواند اتصال را کنترل کند.";
-                connect.Enabled = disconnect.Enabled = false;
-                AddLog("warp-cli یافت نشد.");
-                return;
-            }
-            connect.Enabled = disconnect.Enabled = true;
-            var result = await Execute("status");
-            AddLog("$ warp-cli status" + Environment.NewLine + result.Output);
-            var text = result.Output.ToLowerInvariant();
-            if (text.Contains("disconnected"))
-            {
-                status.Text = "قطع";
-                status.ForeColor = Color.Firebrick;
-                detail.Text = "تونل WARP در حال حاضر قطع است.";
-            }
-            else if (text.Contains("connected"))
-            {
-                status.Text = "متصل";
-                status.ForeColor = Color.ForestGreen;
-                detail.Text = "وضعیت اتصال از ابزار رسمی Cloudflare دریافت شد.";
-            }
-            else
-            {
-                status.Text = "قطع";
-                status.ForeColor = Color.Firebrick;
-                detail.Text = "برای برقراری تونل روی اتصال بزنید. ممکن است اولین بار لازم باشد ثبت‌نام/راه‌اندازی WARP را در برنامه رسمی کامل کنید.";
-            }
+            if (tunnelGateway4 != null && tunnelIndex > 0)
+                _ = RouteAsync("DELETE", "0.0.0.0", "MASK 0.0.0.0 " + tunnelGateway4 + " IF " + tunnelIndex);
+            if (tunnelGateway6 != null && tunnelIndex > 0)
+                _ = RouteAsync("DELETE", "::/0", tunnelGateway6 + " IF " + tunnelIndex);
+            if (endpoint4 != null && physicalGateway4 != null && physicalIndex4 > 0)
+                _ = RouteAsync("DELETE", endpoint4, "MASK 255.255.255.255 " + physicalGateway4 + " IF " + physicalIndex4);
+            if (endpoint6 != null && physicalGateway6 != null && physicalIndex6 > 0)
+                _ = RouteAsync("DELETE", endpoint6, physicalGateway6 + " IF " + physicalIndex6);
         }
-        catch (Exception ex) { status.Text = "وضعیت نامشخص"; detail.Text = ex.Message; }
-        finally { SetBusy(false); }
-    }
-
-    private void SetBusy(bool busy)
-    {
-        connect.Enabled = disconnect.Enabled = refresh.Enabled = !busy;
-        Cursor = busy ? Cursors.WaitCursor : Cursors.Default;
-    }
-
-    private void AddLog(string message)
-    {
-        log.AppendText($"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}{Environment.NewLine}");
-    }
-
-    private void OpenWarp()
-    {
-        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Cloudflare", "Cloudflare WARP", "Cloudflare WARP.exe");
-        if (File.Exists(path)) Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
-        else Process.Start(new ProcessStartInfo("https://developers.cloudflare.com/warp-client/get-started/windows/") { UseShellExecute = true });
+        catch { }
     }
 }
