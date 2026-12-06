@@ -76,7 +76,7 @@ internal sealed class MainForm : Form
             e.Cancel = true;
             closing = true;
             await DisconnectAsync();
-            BeginInvoke(Close);
+            BeginInvoke(new Action(Close));
         };
     }
 
